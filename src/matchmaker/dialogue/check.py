@@ -33,11 +33,23 @@ _CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四":
 _CN_UNITS = {"十": 10, "百": 100, "千": 1000}
 _CN_BIG = {"万": 10_000, "亿": 100_000_000}
 _CN_CHARS = "".join(_CN_DIGITS) + "".join(_CN_UNITS) + "".join(_CN_BIG)
-_TOKEN = re.compile(rf"(\d+(?:\.\d+)?)\s*([十百千万亿]*)|([{_CN_CHARS}]+)")
+# 阿拉伯数字后面的单位：中文单位，以及口语里的 k（千）、w（万）、kw（千万）。kg、km 之类不算
+_ARABIC_UNITS = {**_CN_UNITS, **_CN_BIG, "k": 1000, "w": 10_000, "kw": 10_000_000}
+_TOKEN = re.compile(
+    rf"(?P<m1>[1一])\s*米\s*(?P<m2>\d{{1,2}}(?!\d)|[一二三四五六七八九]{{1,2}})"         # 1米78、一米七八
+    rf"|(?P<ar>\d{{1,3}}(?:,\d{{3}})+(?:\.\d+)?|\d+(?:\.\d+)?)"                         # 1,500、1.5、30
+    rf"\s*(?P<units>(?:kw|k(?![a-z])|w(?![a-z])|[十百千万亿])*)"
+    rf"(?P<tail>(?<=[百千万亿kw])\d(?![\d十百千万亿]))?"                                   # 1千5、1w5
+    rf"|(?P<cn>[{_CN_CHARS}]+)")
+# 廿、卅、卌是二十、三十、四十
+_CN_TENS = {"廿": "二十", "卅": "三十", "卌": "四十"}
 # 含数字字样、但不是数字的常用说法
 _IDIOMS = ("三观", "十分", "十足", "四处", "万一", "千万别", "千万不要", "千万要", "百分之百", "百分百", "一一")
 # 日常量词里的"一""两"（一只猫、两个人）不算数字
 _QUANTIFIER_WORDS = frozenset({"一", "两"})
+# 单独一个"十""百""千""万"只在这些字前后时才算数字（过万、上千、十岁）
+_BARE_UNIT_BEFORE = "过上近破超几"
+_BARE_UNIT_AFTER = "岁元块斤"
 
 
 def _key(x: float) -> float:
@@ -47,6 +59,7 @@ def _key(x: float) -> float:
 def _cn_value(s: str) -> float:
     total, section, num = 0.0, 0.0, 0.0
     prev_digit = False
+    last_unit = 0
     for ch in s:
         if ch in _CN_DIGITS:
             num = num * 10 + _CN_DIGITS[ch] if prev_digit else _CN_DIGITS[ch]
@@ -56,34 +69,80 @@ def _cn_value(s: str) -> float:
         if ch in _CN_UNITS:
             section += (num or 1) * _CN_UNITS[ch]
             num = 0
+            last_unit = _CN_UNITS[ch]
         else:
             total += (section + num) * _CN_BIG[ch]
             section = num = 0
+            last_unit = _CN_BIG[ch]
+    # 一千五、一万五、三百五：百、千、万后面单独一个数字表示下一级
+    if len(s) >= 2 and s[-2] in "百千万亿" and s[-1] in _CN_DIGITS and _CN_DIGITS[s[-1]]:
+        num = num * last_unit / 10
     return total + section + num
+
+
+def _cn_values(s: str) -> set[float]:
+    """中文数字可能代表的值。带单位、又有两个相连数字的是约数（三十五六、两三千、三四十），取两头的值。"""
+    has_unit = any(ch in _CN_UNITS or ch in _CN_BIG for ch in s)
+    pairs = [i for i in range(len(s) - 1)
+             if s[i] in _CN_DIGITS and s[i + 1] in _CN_DIGITS and _CN_DIGITS[s[i]] and _CN_DIGITS[s[i + 1]]]
+    if has_unit and pairs:
+        i = pairs[0]
+        return _cn_values(s[:i] + s[i] + s[i + 2:]) | _cn_values(s[:i] + s[i + 1] + s[i + 2:])
+    value = _cn_value(s)
+    return {value, value / 10_000} if value >= 10_000 else {value}
+
+
+def _normalize(text: str) -> str:
+    s = unicodedata.normalize("NFKC", text).lower()
+    for ch, rep in _CN_TENS.items():
+        s = s.replace(ch, rep)
+    for idiom in _IDIOMS:
+        s = s.replace(idiom, " " * len(idiom))           # 保持长度，便于看数字前后的字
+    return s
+
+
+def _number_spans(s: str) -> list[tuple[int, int, str, frozenset[float]]]:
+    """s 已经过 _normalize。返回每个数字的起止位置、原文和可能代表的值。"""
+    out: list[tuple[int, int, str, frozenset[float]]] = []
+    for m in _TOKEN.finditer(s):
+        values: set[float]
+        if m.group("m1") is not None:                   # 身高：1米78 → 178 厘米，也可能写成 1.78
+            m2 = m.group("m2")
+            rest = float(m2) if m2.isdigit() else _cn_value(m2)
+            cm = 100 + (rest * 10 if len(m2) == 1 else rest)
+            values = {cm, cm / 100}
+        elif m.group("ar") is not None:
+            raw = float(m.group("ar").replace(",", ""))
+            units = re.findall(r"kw|k|w|[十百千万亿]", m.group("units"))
+            mult = 1
+            for u in units:
+                mult *= _ARABIC_UNITS[u]
+            if m.group("tail"):
+                base = raw * mult + int(m.group("tail")) * _ARABIC_UNITS[units[-1]] / 10
+                values = {base, base / 10_000}
+            elif mult == 1:
+                values = {raw}
+                if raw < 3 and s[m.end():m.end() + 1] == "米":
+                    values.add(raw * 100)                # 1.78 米
+            else:                                        # 3千 是 3000，不是 3
+                values = {raw * mult, raw * mult / 10_000}
+        else:
+            chinese = m.group("cn")
+            if chinese in _QUANTIFIER_WORDS:
+                continue                                   # 单独的"一""两"
+            if not any(ch in _CN_DIGITS for ch in chinese):
+                before, after = s[m.start() - 1:m.start()], s[m.end():m.end() + 1]
+                if len(chinese) == 1 and not (before and before in _BARE_UNIT_BEFORE) \
+                        and not (after and after in _BARE_UNIT_AFTER):
+                    continue                               # 单独的"万""千"（万达、千岛湖）
+            values = _cn_values(chinese)
+        out.append((m.start(), m.end(), m.group(0).strip(), frozenset(_key(v) for v in values)))
+    return out
 
 
 def numbers_in(text: str) -> list[tuple[str, frozenset[float]]]:
     """文字里的每个数字，以及它可能代表的值（"1000 万"可能是 1000，也可能是 10000000）。"""
-    s = unicodedata.normalize("NFKC", text)
-    for idiom in _IDIOMS:
-        s = s.replace(idiom, " ")
-    out: list[tuple[str, frozenset[float]]] = []
-    for m in _TOKEN.finditer(s):
-        arabic, units, chinese = m.group(1), m.group(2), m.group(3)
-        if arabic is not None:
-            raw = float(arabic)
-            mult = 1
-            for u in units:
-                mult *= {**_CN_UNITS, **_CN_BIG}[u]
-            values = {raw} if mult == 1 else {raw, raw * mult, raw * mult / 10_000}
-            out.append((m.group(0).strip(), frozenset(_key(v) for v in values)))
-            continue
-        if chinese in _QUANTIFIER_WORDS or not any(ch in _CN_DIGITS for ch in chinese):
-            continue                                   # 单独的"一""两"，或者只有"万""千"这类字
-        value = _cn_value(chinese)
-        values = {value, value / 10_000} if value >= 10_000 else {value}
-        out.append((chinese, frozenset(_key(v) for v in values)))
-    return out
+    return [(token, values) for _, _, token, values in _number_spans(_normalize(text))]
 
 
 def _numbers(texts: Iterable[str]) -> set[float]:

@@ -128,3 +128,34 @@ def test_ideal_partner_fragment_that_is_also_public_is_not_a_leak():
               texts={"self_description": "喜欢看展。", "ideal_partner": "想找自律的人。以结婚为目的，希望能一起过日子"})
     assert check_text("你们都以结婚为目的", w, DICT, AS_OF) == []
     assert any(v.kind == "match_only_leak" for v in check_text("希望能一起过日子", w, DICT, AS_OF))
+
+
+# ---------------------------------------------------------------- 审查补充：数字的各种写法
+
+@pytest.mark.parametrize("text,value", [
+    ("一千五", 1500), ("一万五", 15000), ("三百五", 350), ("1千5", 1500), ("1万5", 15000),
+    ("1,500万", 1500), ("1,500万", 15_000_000), ("2kw", 2000), ("2kw", 20_000_000), ("1w", 10000),
+    ("10k", 10000), ("卅", 30), ("廿五", 25), ("1米78", 178), ("一米七八", 178), ("一米七", 170),
+    ("过百万", 100), ("上千万", 1000), ("年薪十万", 10),
+])
+def test_numbers_in_reads_colloquial_forms(text, value):
+    assert any(float(value) in vs for _, vs in numbers_in(text)), numbers_in(text)
+
+
+def test_numbers_in_keeps_kg_and_plain_words():
+    assert dict(numbers_in("体重 60kg"))["60"] == frozenset({60.0})
+    assert numbers_in("百分之百满意，千万别迟到") == []
+
+
+@pytest.mark.parametrize("text,speaker", [
+    ("她想找卅岁以内的", woman("w1", facts={"birth_year": 1994}, preferences=[hard("p1", "age", "<=", 30)])),
+    ("她希望对方年收入过百万", woman("w1", facts={"birth_year": 1994}, preferences=[hard("p1", "income_wan", ">=", 100)])),
+    ("对方资产上千万的话收入无所谓", woman("w1", facts={"birth_year": 1994},
+                                       rules=[rule("r1", when=[("assets_wan", ">=", 1000)], target="p1", action="waive")])),
+    ("她年薪十万", woman("w1", facts={"birth_year": 1994, "income_wan": fact(10, visibility="match_only")})),
+    # 读错的数（2kw 读成 2）碰巧和可以说的数字相同时会被放过
+    ("她资产2kw", woman("w1", facts={"birth_year": 1994, "assets_wan": fact(2000, visibility="match_only")},
+                       texts={"self_description": "每周健身2次。", "ideal_partner": ""})),
+])
+def test_colloquial_numbers_cannot_slip_through(text, speaker):
+    assert {v.kind for v in check_text(text, speaker, DICT, AS_OF)} & {"preference_number", "match_only_leak"}
