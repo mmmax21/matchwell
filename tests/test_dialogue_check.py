@@ -184,3 +184,9 @@ def test_private_number_equal_to_a_public_number_is_caught_by_its_context():
     w2 = woman("w1", facts={"birth_year": fact(1996, visibility="match_only"), "income_wan": fact(30)})
     assert check_text("她年收入 30 万", w2, DICT, AS_OF) == []
     assert "match_only_leak" in {v.kind for v in check_text("她今年30岁", w2, DICT, AS_OF)}
+
+
+@pytest.mark.parametrize("text", ["她无法接受抽烟", "她没法接受抽烟", "她不可接受抽烟", "对方务必不抽烟", "她非得找不抽烟的",
+                                  "她非要本科以上", "她的门槛是本科", "前提是不抽烟", "学历是必需的", "她只接受本科"])
+def test_requirement_wording_synonyms(text):
+    assert "requirement_wording" in {v.kind for v in check_text(text, W, DICT, AS_OF)}

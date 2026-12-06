@@ -24,7 +24,9 @@ from matchmaker.dictionary import FieldDictionary, Visibility
 from matchmaker.profile import Profile, is_number
 
 REQUIREMENT_WORDS = ("要求", "必须", "一定要", "不接受", "不能接受", "接受不了", "硬性", "条件是", "底线",
-                     "只找", "只考虑", "不考虑")
+                     "只找", "只考虑", "不考虑",
+                     # 近义的说法
+                     "无法接受", "没法接受", "不可接受", "只接受", "务必", "非得", "非要", "必需", "门槛", "前提是")
 
 # ---------------------------------------------------------------- 数字识别
 
