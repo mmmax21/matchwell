@@ -177,3 +177,12 @@ def test_owner_fact_questions_read_naturally():
     assert a.answer(field_item("has_property"))[1].text == "对方想了解一下：你住房方面是什么情况？"
     assert a.answer(field_item("accepts_pets"))[1].text == "对方想了解一下：你对养宠物怎么看？"
     assert a.answer(field_item("income_wan"))[1].text == "对方想了解一下：年收入大概多少，方便说吗？"
+
+
+def test_public_fact_misjudged_as_leak_is_not_turned_into_a_refusal():
+    """可以说的兴趣"徒步"撞上一条还没确认的补充事实"徒步"：不能说成"不方便说"或"不想说"，也不去问主人。"""
+    m = man("m1", facts={"interests": fact(["hiking"])}, extra_facts=[extra("周末", "徒步", confirmed=False)])
+    turn, question = agent(m).answer(field_item("interests"))
+    assert question is None and turn.kind == "defer" and turn.refs == []
+    assert turn.text not in ("这个不太方便说。", "这个 TA 暂时不想说。", "这个我需要问一下 TA，回头告诉你。")
+    assert "徒步" not in turn.text

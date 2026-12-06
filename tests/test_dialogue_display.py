@@ -181,3 +181,14 @@ def test_summary_template_skips_gender_and_uses_age():
     w, m = woman("w1"), man("m1")
     d = build_display(_state(w, m), w, m, DICT, DPARAMS, None, AS_OF)
     assert d.summary.startswith("小王：33 岁，身高 178 厘米") and "男生" not in d.summary and "1993" not in d.summary
+
+
+def test_public_fact_misjudged_as_leak_shows_as_uncertain_not_refused():
+    e = DialogueEngine(DICT, DPARAMS)
+    w = woman("w1")
+    m = man("m1", facts={"interests": fact(["hiking"])}, extra_facts=[extra("周末", "徒步", confirmed=False)])
+    s = e.start({"m1": ["interests"]}, w, m, AS_OF)
+    assert s.status == "finished" and s.owner_questions == [] and s.agenda[0].status == "uncertain"
+    d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    assert not any("不想说" in line for line in d.uncertain) and any("兴趣爱好" in line for line in d.uncertain)
+    assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []

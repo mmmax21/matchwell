@@ -12,6 +12,7 @@ from matchmaker.dialogue.phrases import (
     DECLINE_PRIVATE_TEXT,
     DECLINE_REFUSED_TEXT,
     DEFER_TEXT,
+    UNSURE_TEXT,
     fact_access,
     fact_phrase,
     owner_name,
@@ -112,7 +113,9 @@ class SideAgent:
             base = f"{self._public_phrase(field, approved)}。"
             if self._ok(base, approved):
                 return self._turn("answer", item, self._phrase(base, [base], approved), [f"fact:{field}"]), None
-            return self._turn("decline", item, DECLINE_PRIVATE_TEXT), None     # 极少见：说法和非公开内容撞上
+            # 极少见：说法和非公开内容撞上。主人没有拒绝，不能说成"不方便说"；记为 defer 且不问主人，
+            # 引擎收尾时把这一项记为"还不确定"
+            return self._turn("defer", item, UNSURE_TEXT), None
         if acc.state == "ask_first":
             text = f"对方想了解你的{plain_label(field, self.dictionary)}，可以告诉 TA 吗？"
             return self._turn("defer", item, DEFER_TEXT), self._question(item, "permission", text)
