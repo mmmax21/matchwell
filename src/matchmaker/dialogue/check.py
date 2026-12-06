@@ -272,4 +272,59 @@ def check_refs(refs: Iterable[str], speaker: Profile, dictionary: FieldDictionar
     return out
 
 
-__all__ = ["REQUIREMENT_WORDS", "SayableMaterial", "check_refs", "check_text", "numbers_in", "sayable_material"]
+__all__ = ["REQUIREMENT_WORDS", "SayableMaterial", "check_display", "check_refs", "check_text", "numbers_in",
+           "sayable_material"]
+
+
+# ---------------------------------------------------------------- 展示前检查（PRD 10.6）
+
+
+def check_display(state, a: Profile, b: Profile, displays, dictionary: FieldDictionary, as_of: date,
+                  *, approved=None) -> list[Violation]:
+    """对话记录的每一轮用说话方的档案检查（含 refs）；每份展示材料的总结、还不确定的地方用被描述的一方检查，
+    匹配点对双方各查一次。approved：用户 id → 这个人在对话里同意说的"问过主人才能说"的字段。返回全部违规。"""
+    approved = approved or {}
+    profiles = {a.user_id: a, b.user_id: b}
+    found: dict[tuple[str, str, str], Violation] = {}
+
+    def add(vs: list[Violation]) -> None:
+        for v in vs:
+            found.setdefault((v.kind, v.where, v.detail), v)
+
+    def ok_for(uid: str) -> frozenset[str]:
+        return frozenset(approved.get(uid, ()))
+
+    def check_turns(turns, prefix: str) -> None:
+        for i, t in enumerate(turns):
+            where = f"{prefix}[{i}]"
+            speaker = profiles.get(t.speaker)
+            if speaker is None:
+                add([Violation(kind="ungrounded", where=where, detail=f"说话方 {t.speaker} 不是这一对里的人")])
+                continue
+            add(check_text(t.text, speaker, dictionary, as_of, approved=ok_for(t.speaker), where=where))
+            add(check_refs(t.refs, speaker, dictionary, as_of, approved=ok_for(t.speaker), where=f"{where}.refs"))
+
+    check_turns(state.turns, "turn")
+    for d in displays:
+        prefix = f"display[{d.viewer_id}]"
+        if d.viewer_id not in profiles:
+            add([Violation(kind="ungrounded", where=prefix, detail=f"查看人 {d.viewer_id} 不是这一对里的人")])
+            continue
+        other = b if d.viewer_id == a.user_id else a
+        if list(d.transcript) != list(state.turns):
+            check_turns(d.transcript, f"{prefix}.transcript")
+        add(check_text(d.summary, other, dictionary, as_of, approved=ok_for(other.user_id),
+                       where=f"{prefix}.summary"))
+        for i, point in enumerate(d.match_points):
+            for person in (a, b):
+                add(check_text(point, person, dictionary, as_of, approved=ok_for(person.user_id),
+                               where=f"{prefix}.match_points[{i}]"))
+        # 还不确定的地方里引用的查看人自己的问话已经按查看人检查过（是对话记录里的原句），这里去掉后再查
+        own_lines = sorted({t.text for t in d.transcript if t.speaker == d.viewer_id}, key=len, reverse=True)
+        for i, line in enumerate(d.uncertain):
+            rest = line
+            for own in own_lines:
+                rest = rest.replace(own, "□")
+            add(check_text(rest, other, dictionary, as_of, approved=ok_for(other.user_id),
+                           where=f"{prefix}.uncertain[{i}]"))
+    return list(found.values())

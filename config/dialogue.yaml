@@ -20,12 +20,12 @@ questions:
   industry: {ask: "TA 在哪个行业？", topic: "行业"}
   income_wan: {ask: "TA 收入方面方便聊聊吗？", topic: "收入"}
   assets_wan: {ask: "TA 资产方面方便聊聊吗？", topic: "资产情况"}
-  district: {ask: "TA 平时住在哪个区？", lead_in: district, topic: "住在哪个区"}
+  district: {ask: "TA 平时住在哪个区？", lead_in: district, topic: "居住的区"}
   hometown: {ask: "TA 老家是哪里的？", lead_in: hometown, topic: "老家"}
   marital_status: {ask: "TA 之前的婚姻状况是怎样的？", topic: "婚姻状况"}
   has_children: {ask: "TA 孩子方面是什么情况？", topic: "孩子的情况"}
   wants_children: {ask: "TA 对将来要不要孩子有什么想法？", topic: "对要孩子的想法"}
-  relationship_goal: {ask: "TA 这次想找的是哪种关系？", topic: "想找的关系"}
+  relationship_goal: {ask: "TA 这次想找的是哪种关系？", topic: "关系目标"}
   has_pet: {ask: "TA 平时养小动物吗？", lead_in: has_pet, topic: "养小动物的情况"}
   accepts_pets: {ask: "对养宠物怎么看？", lead_in: has_pet, topic: "对养宠物的看法"}
   has_property: {ask: "TA 住房方面是什么情况？", topic: "住房的情况"}
