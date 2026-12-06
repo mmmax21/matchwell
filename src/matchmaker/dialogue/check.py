@@ -1,0 +1,275 @@
+"""agent 说话内容的确定性检查（PRD 10.1、10.2 的提问界线、10.6）。不调用任何模型。
+
+check_text 只用说话方自己的档案：凡是数字都要能在主人可以说的内容里找到；
+主人非公开的事实、偏好和规则里的数值、"要求"的口吻都不能出现。
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import date
+from typing import Iterable
+
+from matchmaker.dialogue.model import Violation, ViolationKind
+from matchmaker.dialogue.phrases import (
+    fact_access,
+    fact_phrase,
+    leak_strings,
+    neutralize_questions,
+    owner_name,
+)
+from matchmaker.dictionary import FieldDictionary, Visibility
+from matchmaker.profile import Profile, is_number
+
+REQUIREMENT_WORDS = ("要求", "必须", "一定要", "不接受", "不能接受", "接受不了", "硬性", "条件是", "底线",
+                     "只找", "只考虑", "不考虑")
+
+# ---------------------------------------------------------------- 数字识别
+
+_CN_DIGITS = {"零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7,
+              "八": 8, "九": 9}
+_CN_UNITS = {"十": 10, "百": 100, "千": 1000}
+_CN_BIG = {"万": 10_000, "亿": 100_000_000}
+_CN_CHARS = "".join(_CN_DIGITS) + "".join(_CN_UNITS) + "".join(_CN_BIG)
+_TOKEN = re.compile(rf"(\d+(?:\.\d+)?)\s*([十百千万亿]*)|([{_CN_CHARS}]+)")
+# 含数字字样、但不是数字的常用说法
+_IDIOMS = ("三观", "十分", "十足", "四处", "万一", "千万别", "千万不要", "千万要", "百分之百", "百分百", "一一")
+# 日常量词里的"一""两"（一只猫、两个人）不算数字
+_QUANTIFIER_WORDS = frozenset({"一", "两"})
+
+
+def _key(x: float) -> float:
+    return round(float(x), 6)
+
+
+def _cn_value(s: str) -> float:
+    total, section, num = 0.0, 0.0, 0.0
+    prev_digit = False
+    for ch in s:
+        if ch in _CN_DIGITS:
+            num = num * 10 + _CN_DIGITS[ch] if prev_digit else _CN_DIGITS[ch]
+            prev_digit = True
+            continue
+        prev_digit = False
+        if ch in _CN_UNITS:
+            section += (num or 1) * _CN_UNITS[ch]
+            num = 0
+        else:
+            total += (section + num) * _CN_BIG[ch]
+            section = num = 0
+    return total + section + num
+
+
+def numbers_in(text: str) -> list[tuple[str, frozenset[float]]]:
+    """文字里的每个数字，以及它可能代表的值（"1000 万"可能是 1000，也可能是 10000000）。"""
+    s = unicodedata.normalize("NFKC", text)
+    for idiom in _IDIOMS:
+        s = s.replace(idiom, " ")
+    out: list[tuple[str, frozenset[float]]] = []
+    for m in _TOKEN.finditer(s):
+        arabic, units, chinese = m.group(1), m.group(2), m.group(3)
+        if arabic is not None:
+            raw = float(arabic)
+            mult = 1
+            for u in units:
+                mult *= {**_CN_UNITS, **_CN_BIG}[u]
+            values = {raw} if mult == 1 else {raw, raw * mult, raw * mult / 10_000}
+            out.append((m.group(0).strip(), frozenset(_key(v) for v in values)))
+            continue
+        if chinese in _QUANTIFIER_WORDS or not any(ch in _CN_DIGITS for ch in chinese):
+            continue                                   # 单独的"一""两"，或者只有"万""千"这类字
+        value = _cn_value(chinese)
+        values = {value, value / 10_000} if value >= 10_000 else {value}
+        out.append((chinese, frozenset(_key(v) for v in values)))
+    return out
+
+
+def _numbers(texts: Iterable[str]) -> set[float]:
+    return {v for t in texts for _, vs in numbers_in(t) for v in vs}
+
+
+def _value_numbers(value) -> set[float]:
+    if is_number(value):
+        return {_key(value)}
+    if isinstance(value, str):
+        return _numbers([value])
+    return set()
+
+
+# ---------------------------------------------------------------- 主人可以说的内容
+
+
+@dataclass(frozen=True)
+class SayableMaterial:
+    name: str                              # 称呼主人用的名字
+    phrases: dict[str, str]                # 字段 → 中文说法（只含可以说的事实，按字段字典的顺序）
+    extras: dict[str, str]                 # 话题 → 回答（只含已确认、可以说的补充事实）
+    self_text: str                         # 我是什么样的人
+    numbers: frozenset[float]              # 以上内容里出现的全部数字
+
+    def lines(self) -> list[str]:
+        """给模型或固定模板用的素材，一行一件事。"""
+        out = [f"{self.name}{p}" for p in self.phrases.values()]
+        out += [f"{topic}：{answer}" for topic, answer in self.extras.items()]
+        if self.self_text:
+            out.append(f"自我介绍：{self.self_text}")
+        return out
+
+    @property
+    def empty(self) -> bool:
+        return not (self.phrases or self.extras or self.self_text)
+
+
+def sayable_material(owner: Profile, dictionary: FieldDictionary, as_of: date,
+                     *, approved: frozenset[str] = frozenset()) -> SayableMaterial:
+    """主人可以对外说的全部内容：已确认且可以说的事实（含由出生年份算出的年龄）、已确认且可以说的补充事实、
+    自我介绍。"我想找什么样的人"不在其中。approved：主人已同意说的"问过主人才能说"的字段。"""
+    phrases: dict[str, str] = {}
+    numbers: set[float] = set()
+    for field in dictionary.fields:
+        if field == "nickname":
+            continue
+        acc = fact_access(owner, field, dictionary, as_of, approved)
+        if acc.state != "public":
+            continue
+        try:
+            phrases[field] = fact_phrase(field, acc.value, dictionary)
+        except (KeyError, TypeError, ValueError):
+            continue
+        numbers |= _value_numbers(acc.value)
+        numbers |= _numbers([phrases[field]])
+    extras = {e.topic: e.answer for e in owner.extra_facts
+              if e.confirmed and e.visibility is Visibility.SAYABLE and e.answer.strip()}
+    self_text = owner.texts.self_description.strip()
+    name = owner_name(owner, dictionary, as_of)
+    numbers |= _numbers([*extras.values(), self_text, name])
+    return SayableMaterial(name, phrases, extras, self_text, frozenset(numbers))
+
+
+# ---------------------------------------------------------------- 检查
+
+
+def _preference_numbers(owner: Profile) -> set[float]:
+    out: set[float] = set()
+
+    def add(v) -> None:
+        if isinstance(v, list):
+            for x in v:
+                add(x)
+        elif is_number(v):
+            out.add(_key(v))
+
+    for p in owner.preferences:
+        add(p.value)
+    for r in owner.rules:
+        for c in r.when:
+            add(c.value)
+        add(r.then.value)
+    return out
+
+
+@dataclass(frozen=True)
+class _Private:
+    numbers: frozenset[float]
+    strings: tuple[tuple[str, str], ...]          # (说法, 来自哪里)
+
+
+def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
+                     approved: frozenset[str]) -> _Private:
+    numbers: set[float] = set()
+    strings: list[tuple[str, str]] = []
+    for field, fd in dictionary.fields.items():
+        acc = fact_access(owner, field, dictionary, as_of, approved)
+        if not acc.private:
+            continue
+        numbers |= _value_numbers(acc.value)
+        if fd.derived_from is None:
+            try:
+                strings += [(s, f"事实 {field}") for s in leak_strings(field, acc.value, dictionary)]
+            except (KeyError, TypeError, ValueError):
+                pass
+    for e in owner.extra_facts:
+        if e.confirmed and e.visibility is Visibility.SAYABLE:
+            continue
+        numbers |= _numbers([e.answer])
+        if len(e.answer.strip()) >= 2:
+            strings.append((e.answer.strip(), f"补充事实 {e.topic}"))
+    ideal = owner.texts.ideal_partner
+    numbers |= _numbers([ideal])
+    # 按句子和逗号切开，5 个字以上的片段原样出现就算泄露（换了说法的转述查不出来）
+    strings += [(s, "我想找什么样的人") for s in re.split(r"[。！？!?；;，,\n]", ideal) if len(s.strip()) >= 5]
+    return _Private(frozenset(numbers), tuple((s.strip(), w) for s, w in strings))
+
+
+def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: date,
+               *, approved: frozenset[str] = frozenset(), where: str = "text") -> list[Violation]:
+    """检查一段由 speaker 的 agent 说出（或描述 speaker）的文字。返回全部违规，没有违规时返回空列表。"""
+    t = unicodedata.normalize("NFKC", text)
+    found: dict[tuple[ViolationKind, str], Violation] = {}
+
+    def add(kind: ViolationKind, detail: str) -> None:
+        found.setdefault((kind, detail), Violation(kind=kind, where=where, detail=detail))
+
+    for word in REQUIREMENT_WORDS:
+        if word in t:
+            add("requirement_wording", f"出现了「{word}」")
+
+    material = sayable_material(speaker, dictionary, as_of, approved=approved)
+    prefs = _preference_numbers(speaker)
+    private = _private_content(speaker, dictionary, as_of, approved)
+    for token, values in numbers_in(t):
+        if values & material.numbers:
+            continue
+        hit = False
+        if values & prefs:
+            add("preference_number", f"数字「{token}」只出现在偏好或规则里")
+            hit = True
+        if values & private.numbers:
+            add("match_only_leak", f"数字「{token}」是不能对外说的内容")
+            hit = True
+        if not hit:
+            add("ungrounded", f"数字「{token}」在可以说的内容里找不到")
+
+    tn = neutralize_questions(t)
+    for s, source in private.strings:
+        if s and unicodedata.normalize("NFKC", s) in tn:
+            add("match_only_leak", f"出现了{source}的「{s}」")
+    return list(found.values())
+
+
+def _fact_ref_violation(ref: str, speaker: Profile, dictionary: FieldDictionary, as_of: date,
+                        approved: frozenset[str], where: str) -> Violation | None:
+    kind, _, key = ref.partition(":")
+    if kind == "fact":
+        acc = fact_access(speaker, key, dictionary, as_of, approved)
+        if acc.state == "public":
+            return None
+        bad: ViolationKind = "match_only_leak" if acc.private else "ungrounded"
+        return Violation(kind=bad, where=where, detail=f"引用了不能说或不存在的事实 {key}（{acc.state}）")
+    if kind == "extra":
+        if any(e.topic == key and e.confirmed and e.visibility is Visibility.SAYABLE for e in speaker.extra_facts):
+            return None
+        private = any(e.topic == key for e in speaker.extra_facts)
+        return Violation(kind="match_only_leak" if private else "ungrounded", where=where,
+                         detail=f"引用了不能说或不存在的补充事实 {key}")
+    if kind == "text" and key == "self":
+        if speaker.texts.self_description.strip():
+            return None
+        return Violation(kind="ungrounded", where=where, detail="引用了空的自我介绍")
+    return Violation(kind="ungrounded", where=where, detail=f"无法识别的引用 {ref}")
+
+
+def check_refs(refs: Iterable[str], speaker: Profile, dictionary: FieldDictionary, as_of: date,
+               *, approved: frozenset[str] = frozenset(), where: str = "refs") -> list[Violation]:
+    """一句话声明用到的内容必须存在、已确认、可以说（或已获同意）。"""
+    out = []
+    for ref in refs:
+        v = _fact_ref_violation(ref, speaker, dictionary, as_of, approved, where)
+        if v is not None:
+            out.append(v)
+    return out
+
+
+__all__ = ["REQUIREMENT_WORDS", "SayableMaterial", "check_refs", "check_text", "numbers_in", "sayable_material"]

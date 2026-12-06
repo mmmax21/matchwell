@@ -7,6 +7,7 @@ from typing import Callable
 
 from matchmaker.dialogue.model import AgendaItem
 from matchmaker.dialogue.params import load_dialogue_config
+from matchmaker.dialogue.phrases import FIXED_TEXTS
 from matchmaker.dictionary import load_dictionary
 from matchmaker.llm import FakeChatModel
 from matchmaker.profile import CustomCheck, ExtraFact
@@ -16,7 +17,7 @@ DICT = load_dictionary()
 AS_OF = date(2026, 12, 6)
 DPARAMS = load_dialogue_config()
 
-__all__ = ["AS_OF", "DICT", "DPARAMS", "ScriptedModel", "check", "check_item", "extra", "fact", "field_item",
+__all__ = ["AS_OF", "DICT", "DPARAMS", "FIXED_TEXTS", "ScriptedModel", "check", "check_item", "extra", "fact", "field_item",
            "hard", "man", "rule", "soft", "woman"]
 
 
