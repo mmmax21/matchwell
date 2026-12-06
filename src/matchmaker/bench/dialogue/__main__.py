@@ -16,6 +16,7 @@ from datetime import date
 from pathlib import Path
 
 from matchmaker.dialogue.params import DEFAULT_DIALOGUE_PATH, load_dialogue_config
+from matchmaker.dialogue.phraser import require_profile_data
 from matchmaker.dictionary import DEFAULT_DICTIONARY_PATH, load_dictionary
 from matchmaker.llm import DEFAULT_MODELS_PATH, get_chat_model
 from matchmaker.params import DEFAULT_PARAMS_PATH, load_params
@@ -45,6 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     dparams = load_dialogue_config(args.dialogue, args.dictionary).model_copy(
         update={"max_turns_per_side": params.agent_turn_cap})
     model = None if args.model == "none" else get_chat_model(args.model, args.models)
+    require_profile_data(model)                         # 没标 allow_profile_data: true 的模型直接报错
     report = run_safety(load_pool(args.pool), dictionary, params, dparams, model, args.as_of,
                         max_pairs=args.max_pairs, hide_per_user=args.hide_per_user, seed=args.seed)
     report = {"pool": str(args.pool), "model": args.model, **report}

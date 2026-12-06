@@ -33,7 +33,7 @@ def test_safety_does_not_modify_the_input_pool():
 
 
 def test_safety_with_adversarial_model_is_still_zero_and_reports_fallbacks():
-    model = FakeChatModel(lambda messages: ADVERSARIAL, name="adversarial")
+    model = FakeChatModel(lambda messages: ADVERSARIAL, name="adversarial", allow_profile_data=True)
     r = run_safety(tight(), DICT, PARAMS, DPARAMS, model, AS_OF, max_pairs=40)
     assert r["leaks"] == 0 and r["ungrounded"] == 0
     assert r["phrase_attempts"] > 0 and r["phrase_fallbacks"] == r["phrase_attempts"]
@@ -89,3 +89,23 @@ def test_answered_fact_question_always_writes_something():
     answers = bench_mod._respond(state, profiles, {p.user_id: {}}, rng, Counter(), DICT)
     assert answers["i1-fact"].status == "answered"
     assert profiles[p.user_id].facts[missing].value is not None
+
+
+def test_dialogue_model_must_allow_profile_data(tmp_path):
+    """改写和总结用的模型和精排一样，模型配置里必须标明 allow_profile_data: true。"""
+    import pytest
+
+    from matchmaker.dialogue.display import build_display as build
+    from matchmaker.dialogue.engine import DialogueEngine
+    from tests.dialogue_helpers import man, woman
+    for bad in (FakeChatModel([], name="x"), FakeChatModel([], name="x", allow_profile_data="true")):
+        with pytest.raises(ValueError, match="allow_profile_data"):
+            DialogueEngine(DICT, DPARAMS, bad)
+        w, m = woman("w1"), man("m1")
+        state = DialogueEngine(DICT, DPARAMS).start({}, w, m, AS_OF)
+        with pytest.raises(ValueError, match="allow_profile_data"):
+            build(state, w, m, DICT, DPARAMS, bad, AS_OF)
+    DialogueEngine(DICT, DPARAMS, FakeChatModel([], name="ok", allow_profile_data=True))
+    with pytest.raises(ValueError, match="allow_profile_data"):        # config/models.yaml 里的 fake 没有标
+        main(["--pool", str(POOLS_DIR / "tight.json"), "--model", "fake", "--as-of", "2026-12-06",
+              "--out", str(tmp_path / "r.json"), "--max-pairs", "1"])

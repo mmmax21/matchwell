@@ -14,7 +14,7 @@ from typing import MutableMapping
 from matchmaker.dialogue.check import check_text, sayable_material
 from matchmaker.dialogue.model import DialogueState, Display
 from matchmaker.dialogue.params import DialogueParams
-from matchmaker.dialogue.phraser import clean_model_text
+from matchmaker.dialogue.phraser import clean_model_text, require_profile_data
 from matchmaker.dialogue.phrases import SUMMARY_EMPTY_TEXT, fact_access, fact_phrase, plain_label
 from matchmaker.dictionary import FieldDictionary, FieldType, Visibility
 from matchmaker.llm import ChatMessage, ChatModel
@@ -182,7 +182,9 @@ def build_display(state: DialogueState, viewer: Profile, other: Profile, diction
                   params: DialogueParams, model: ChatModel | None, as_of: date,
                   *, approved_other: frozenset[str] = frozenset(),
                   stats: MutableMapping[str, int] | None = None) -> Display:
-    """给 viewer 看的配对材料，描述的是 other。approved_other：other 在对话里同意说的"问过主人才能说"的字段。"""
+    """给 viewer 看的配对材料，描述的是 other。approved_other：other 在对话里同意说的"问过主人才能说"的字段。
+    model 不为 None 时必须标明 allow_profile_data: true。"""
+    require_profile_data(model)
     return Display(
         viewer_id=viewer.user_id,
         summary=write_summary(state, other, dictionary, model, as_of, approved=approved_other, stats=stats),

@@ -16,6 +16,13 @@ from matchmaker.profile import Profile
 PHRASE_PROMPT_PATH = PROMPTS_DIR / "dialogue_phrase.md"
 
 
+def require_profile_data(model: ChatModel | None) -> None:
+    """改写和总结会把主人的档案内容发给模型。和精排一样（PRD 9.2 第 6 步、第 17 节第 5 条），
+    模型配置里必须显式标明 allow_profile_data: true（布尔值），否则拒绝使用。model 为 None 时不检查。"""
+    if model is not None and getattr(model, "allow_profile_data", False) is not True:
+        raise ValueError(f"模型 {getattr(model, 'name', model)} 必须设置 allow_profile_data: true 才能用于 agent 对话")
+
+
 def clean_model_text(text: str) -> str:
     """去掉首尾空白、成对的引号，把换行并成一行。"""
     s = " ".join(part.strip() for part in str(text).strip().splitlines() if part.strip())
@@ -27,6 +34,7 @@ def clean_model_text(text: str) -> str:
 
 class Phraser:
     def __init__(self, model: ChatModel | None, params: DialogueParams):
+        require_profile_data(model)
         self.model = model
         self.params = params
         self.attempts = 0          # 调用模型的次数

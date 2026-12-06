@@ -70,4 +70,4 @@ def check_item(check_id: str, *, asker: str = "w1", answerer: str | None = None,
 
 def ScriptedModel(responses: list[str] | Callable) -> FakeChatModel:
     """按顺序返回预设回复的假模型；回复用完后再调用会抛错（相当于模型调用失败）。"""
-    return FakeChatModel(responses, name="scripted")
+    return FakeChatModel(responses, name="scripted", allow_profile_data=True)
