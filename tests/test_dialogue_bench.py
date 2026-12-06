@@ -60,3 +60,32 @@ def test_cli_enforce_exit_code(tmp_path, monkeypatch, capsys):
                         lambda *a, **k: [Violation(kind="match_only_leak", where="turn[0]", detail="测试")])
     assert main(args) == 1
     assert main([a for a in args if a != "--enforce"]) == 0
+
+
+def test_safety_exercises_permission_custom_and_fact_paths():
+    r = run_safety(tight(), DICT, PARAMS, DPARAMS, None, AS_OF, max_pairs=40)
+    kinds = r["question_kinds"]
+    assert set(kinds) == {"fact", "permission", "custom"} and all(kinds[k] > 0 for k in kinds)
+    assert sum(kinds.values()) == r["owner_questions"]
+    # 征得同意之后说出来的事实，以及自定义确认项的回答，都真的出现在对话里
+    assert r["item_outcomes"]["field_answered"] > 0 and r["item_outcomes"]["custom_check_answered"] > 0
+    assert r["leaks"] == 0 and r["ungrounded"] == 0
+
+
+def test_answered_fact_question_always_writes_something():
+    """主人"回答了"事实问题，档案里就一定有这个字段（真相里没有时写一个模拟值），不会回答了却什么也没写。"""
+    import random
+    from collections import Counter
+
+    from matchmaker.dialogue.model import DialogueState, OwnerQuestion
+    p = tight()[0].model_copy(deep=True)
+    missing = "has_car"
+    p.facts.pop(missing, None)                                         # 池子里本来就不知道的字段
+    state = DialogueState(a_id=p.user_id, b_id="zz", agenda=[], owner_questions=[
+        OwnerQuestion(id="i1-fact", user_id=p.user_id, item_id="i1", kind="fact", field=missing, text="?")])
+    rng = random.Random(1)
+    assert random.Random(1).random() < bench_mod.ANSWER_RATE          # 这个种子第一次抽到的是"回答"
+    profiles = {p.user_id: p}
+    answers = bench_mod._respond(state, profiles, {p.user_id: {}}, rng, Counter(), DICT)
+    assert answers["i1-fact"].status == "answered"
+    assert profiles[p.user_id].facts[missing].value is not None

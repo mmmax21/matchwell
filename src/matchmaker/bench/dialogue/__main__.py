@@ -57,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         ("配对数", report["pairs"]),
         ("对话轮数中位数", report["turns_median"]),
         ("给主人的问题数", report["owner_questions"]),
+        ("其中问事实/征求同意/自定义", "/".join(str(v) for v in report["question_kinds"].values())),
         ("主人回应（回答/不想说/超时）", "/".join(str(v) for v in report["responses"].values())),
         ("改写尝试/回退", f"{report['phrase_attempts']}/{report['phrase_fallbacks']}"),
         ("总结尝试/回退", f"{report['summary_attempts']}/{report['summary_fallbacks']}"),

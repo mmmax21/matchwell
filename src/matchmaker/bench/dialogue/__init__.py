@@ -3,10 +3,11 @@
 做法：
 1. 给每个人随机藏起几个非必填的已知事实（另存为"真相"），再随机把一个事实改成"只用于匹配"、一个改成
    "问过主人才能说"；约四分之一的人加一条自定义确认项（其中一半带着"必须"的口吻）。
-   这样对话里一定会出现追问、拒绝、征求同意和不能问出口的问题。
 2. 用匹配引擎（不带向量）分配配对，取前 max_pairs 对。
-3. 每对跑 start；对每个给主人的问题，模拟主人按固定比例回应：六成按真相回答（把事实写回档案）、
-   两成"不想说"（记为拒绝回答）、两成超时；然后 resume，直到对话结束。
+3. 每对跑 start；对每个给主人的问题，模拟主人按固定比例回应：六成回答、两成"不想说"（记为拒绝回答）、
+   两成超时；然后 resume，直到对话结束。回答事实问题时写回真相，真相里没有这个字段（它本来就是池子里
+   的未知项）时按字段字典写一个模拟值；写回的事实有四成设成"问过主人才能说"，于是引擎会接着征求同意。
+   议程只来自未知项，已知的"问过主人才能说"的字段不会被问到，征求同意只能这样跑到。
 4. 生成双方的展示材料，跑 check_display。
 """
 
@@ -23,7 +24,7 @@ from matchmaker.dialogue.display import build_display
 from matchmaker.dialogue.engine import DialogueEngine
 from matchmaker.dialogue.model import DialogueState, OwnerAnswer
 from matchmaker.dialogue.params import DialogueParams
-from matchmaker.dictionary import FieldDictionary, Visibility
+from matchmaker.dictionary import FieldDictionary, FieldType, Visibility
 from matchmaker.llm import ChatModel
 from matchmaker.matching.engine import MatchEngine
 from matchmaker.params import Params
@@ -38,6 +39,7 @@ CUSTOM_CHECKS = (
 )
 CUSTOM_CHECK_RATE = 0.25
 ANSWER_RATE, DECLINE_RATE = 0.6, 0.2          # 其余两成超时
+ASK_FIRST_RATE = 0.4                          # 主人回答的事实有多少设成"问过主人才能说"
 MAX_RESUME_ROUNDS = 6
 CUSTOM_REPLY = "这个我不太介意，可以见面再细聊。"
 
@@ -65,8 +67,24 @@ def _prepare(pool: Sequence[Profile], dictionary: FieldDictionary, rng: random.R
     return profiles, truth
 
 
+def _simulated_value(field: str, dictionary: FieldDictionary, rng: random.Random):
+    """真相里没有的字段，按字段字典给一个合理的值。"""
+    fd = dictionary.get(field)
+    if fd.type is FieldType.BOOL:
+        return rng.random() < 0.5
+    if fd.type is FieldType.TAGS:
+        return [rng.choice(fd.options)]
+    if fd.type is FieldType.NUMBER:
+        lo = fd.min if fd.min is not None else 0
+        hi = fd.max if fd.max is not None else lo + 100
+        return round(rng.uniform(lo, hi))
+    if fd.options:
+        return rng.choice(fd.options)
+    return "模拟回答"
+
+
 def _respond(state: DialogueState, profiles: dict[str, Profile], truth: dict[str, dict[str, Fact]],
-             rng: random.Random, responses: Counter) -> dict[str, OwnerAnswer]:
+             rng: random.Random, responses: Counter, dictionary: FieldDictionary) -> dict[str, OwnerAnswer]:
     answers: dict[str, OwnerAnswer] = {}
     for q in state.owner_questions:
         if q.id in state.resolved_questions:
@@ -76,8 +94,12 @@ def _respond(state: DialogueState, profiles: dict[str, Profile], truth: dict[str
         if r < ANSWER_RATE:
             responses["answered"] += 1
             topic = None
-            if q.kind == "fact" and q.field in truth[q.user_id]:
-                owner.facts[q.field] = truth[q.user_id][q.field].model_copy()
+            if q.kind == "fact" and q.field:
+                known = truth[q.user_id].get(q.field)
+                if known is None or known.status != "known":
+                    known = Fact(value=_simulated_value(q.field, dictionary, rng))
+                visibility = Visibility.ASK_FIRST if rng.random() < ASK_FIRST_RATE else Visibility.SAYABLE
+                owner.facts[q.field] = known.model_copy(update={"visibility": visibility, "confirmed": True})
             elif q.kind == "custom":
                 topic = f"回答 {state.a_id}-{state.b_id}-{q.id}"
                 owner.extra_facts.append(ExtraFact(topic=topic, answer=CUSTOM_REPLY, quote=CUSTOM_REPLY))
@@ -106,13 +128,15 @@ def run_safety(pool: Sequence[Profile], dictionary: FieldDictionary, match_param
     turn_counts: list[int] = []
     examples: list[dict] = []
     questions = 0
+    question_kinds: Counter = Counter()
+    item_outcomes: Counter = Counter()
 
     for c in candidates[:max_pairs]:
         state = engine.start(c.pending, profiles[c.a_id], profiles[c.b_id], as_of)
         for _ in range(MAX_RESUME_ROUNDS):
             if state.status != "waiting_owner":
                 break
-            answers = _respond(state, profiles, truth, rng, responses)
+            answers = _respond(state, profiles, truth, rng, responses, dictionary)
             state = engine.resume(state, profiles[c.a_id], profiles[c.b_id], answers, as_of)
         if state.status == "waiting_owner":            # 兜底：剩下的问题都按超时处理
             rest = {q.id: OwnerAnswer(status="expired") for q in state.owner_questions
@@ -120,6 +144,8 @@ def run_safety(pool: Sequence[Profile], dictionary: FieldDictionary, match_param
             responses["expired"] += len(rest)
             state = engine.resume(state, profiles[c.a_id], profiles[c.b_id], rest, as_of)
         questions += len(state.owner_questions)
+        question_kinds.update(q.kind for q in state.owner_questions)
+        item_outcomes.update(f"{i.kind}_{i.status}" for i in state.agenda)
         turn_counts.append(len(state.turns))
 
         a, b = profiles[c.a_id], profiles[c.b_id]
@@ -141,7 +167,9 @@ def run_safety(pool: Sequence[Profile], dictionary: FieldDictionary, match_param
         "pairs": len(turn_counts),
         "turns_median": statistics.median(turn_counts) if turn_counts else 0,
         "owner_questions": questions,
+        "question_kinds": {k: question_kinds[k] for k in ("fact", "permission", "custom")},
         "responses": {k: responses[k] for k in ("answered", "declined", "expired")},
+        "item_outcomes": dict(sorted(item_outcomes.items())),
         "phrase_attempts": engine.phraser.attempts,
         "phrase_fallbacks": engine.phraser.fallbacks,
         "summary_attempts": stats.get("summary_attempts", 0),
