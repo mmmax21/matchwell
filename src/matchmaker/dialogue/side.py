@@ -120,8 +120,16 @@ class SideAgent:
             return self._turn("decline", item, DECLINE_PRIVATE_TEXT), None
         if acc.state == "declined":
             return self._turn("decline", item, DECLINE_REFUSED_TEXT), None
-        text = f"对方想了解一下：{ask_fact_question(field, self.dictionary)}"   # 没有这一项，或还没确认
+        text = f"对方想了解一下：{self._owner_fact_question(field)}"   # 没有这一项，或还没确认
         return self._turn("defer", item, DEFER_TEXT), self._question(item, "fact", text)
+
+    def _owner_fact_question(self, field: str) -> str:
+        """问主人某个事实：个人 agent 有专门问句的字段用它的问句，其余把提问模板里的"TA"换成"你"。"""
+        intake = ask_fact_question(field, self.dictionary)
+        if intake != f"方便说一下你的{plain_label(field, self.dictionary)}吗？":
+            return intake
+        ask = self._template(field).ask
+        return ask.replace("TA ", "你").replace("TA", "你") if "TA" in ask else f"你{ask}"
 
     def _answer_custom(self, item: AgendaItem, extra_topic: str | None,
                        question_text: str) -> tuple[DTurn, OwnerQuestion | None]:

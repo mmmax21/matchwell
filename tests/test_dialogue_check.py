@@ -121,3 +121,10 @@ def test_fact_phrases_have_no_requirement_wording_and_pass_when_public(field, va
     phrase = fact_phrase(field, value, DICT)
     speaker = woman("w1", facts={field: fact(value)})
     assert check_text(f"小林{phrase}。", speaker, DICT, AS_OF) == [], phrase
+
+
+def test_ideal_partner_fragment_that_is_also_public_is_not_a_leak():
+    w = woman("w1", facts={"relationship_goal": "marriage"},
+              texts={"self_description": "喜欢看展。", "ideal_partner": "想找自律的人。以结婚为目的，希望能一起过日子"})
+    assert check_text("你们都以结婚为目的", w, DICT, AS_OF) == []
+    assert any(v.kind == "match_only_leak" for v in check_text("希望能一起过日子", w, DICT, AS_OF))

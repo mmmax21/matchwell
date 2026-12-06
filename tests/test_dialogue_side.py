@@ -170,3 +170,10 @@ def test_agent_with_nothing_sayable_shares_nothing_and_does_not_crash():
     t = a.ask(field_item("accepts_pets"))
     assert t.text == "对养宠物怎么看？"
     assert a.answer(field_item("district"))[0].kind == "decline"
+
+
+def test_owner_fact_questions_read_naturally():
+    a = agent(man("m1"))
+    assert a.answer(field_item("has_property"))[1].text == "对方想了解一下：你住房方面是什么情况？"
+    assert a.answer(field_item("accepts_pets"))[1].text == "对方想了解一下：你对养宠物怎么看？"
+    assert a.answer(field_item("income_wan"))[1].text == "对方想了解一下：年收入大概多少，方便说吗？"

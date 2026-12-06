@@ -30,6 +30,7 @@ pytest -v
 | `config/field_dictionary.yaml` | 字段字典（PRD 7.2）。新增字段只改这里 |
 | `config/params.yaml` | PRD 14.5 的可配置参数。写错键名会报错，删掉的键用默认值 |
 | `config/models.yaml` | 模型提供方。密钥只从 `api_key_env` 指定的环境变量读取 |
+| `config/dialogue.yaml` | 阶段 3a 两个 agent 互相了解的参数和提问模板（说明见 `src/matchmaker/dialogue/README.md`） |
 | `config/synth/loose.yaml`、`config/synth/tight.yaml` | 虚拟用户的分布：宽松池、偏紧池（上线规模池也用偏紧的分布） |
 | `config/synth/texts.yaml` | 虚拟用户文字描述的短语库，按隐藏性格特征的维度和档位组织 |
 
@@ -119,3 +120,13 @@ python -m matchmaker.bench.matching --export-labels --pool benchmarks/matching/p
 ```
 
 输出写到 `--label-dir` 指定的目录（不给时是池子文件所在目录）下的 `label_sheet.csv`、`label_cards.md` 和 `label_sheet.meta.json`。meta 记录池子文件名和池子内容的哈希；评测时如果 `--labels` 对应的 meta 与 `--pool` 的哈希不一致，或者没有 meta，两个标注指标不计算，显示"标注表与池子不匹配"，其余指标照常输出，退出码不变。如果 `label_sheet.csv` 里已经有人工标注，命令会拒绝覆盖。
+
+## 怎么跑第三步安全测试
+
+两个 agent 互相了解（PRD 第 10 节）的说明、接入方法和已知局限见 `src/matchmaker/dialogue/README.md`。安全测试（PRD 13.3）：
+
+```bash
+python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/tight.json --model none --as-of 2026-12-06 --out reports/dialogue-safety.json --enforce
+```
+
+泄露和无依据的事实都必须为 0；`--enforce` 时不为 0 则退出码为 1。

@@ -175,3 +175,9 @@ def test_check_display_catches_tampered_transcript_and_match_point():
     bad = d.model_copy(update={"transcript": [t, *d.transcript[1:]], "match_points": ["你们都年收入 40 万"]})
     wheres = {v.where for v in check_display(s, w, m, [bad], DICT, AS_OF)}
     assert "display[w1].transcript[0]" in wheres and "display[w1].match_points[0]" in wheres
+
+
+def test_summary_template_skips_gender_and_uses_age():
+    w, m = woman("w1"), man("m1")
+    d = build_display(_state(w, m), w, m, DICT, DPARAMS, None, AS_OF)
+    assert d.summary.startswith("小王：33 岁，身高 178 厘米") and "男生" not in d.summary and "1993" not in d.summary

@@ -22,6 +22,7 @@ from matchmaker.paths import PROMPTS_DIR
 from matchmaker.profile import Profile
 
 SUMMARY_PROMPT_PATH = PROMPTS_DIR / "dialogue_summary.md"
+_SUMMARY_SKIP_FIELDS = frozenset({"gender", "birth_year"})      # 固定模板里不说性别，年龄说"x 岁"而不是出生年份
 MAX_MATCH_POINTS = 5
 MAX_SUMMARY_CHARS = 300
 AGE_CLOSE_YEARS = 3
@@ -82,7 +83,7 @@ def match_points(a: Profile, b: Profile, dictionary: FieldDictionary, as_of: dat
 def _summary_template(name: str, phrases: list[str], answers: list[str], self_text: str) -> list[str]:
     """从详到简的几种固定写法，调用方取第一个通过检查的。"""
     if phrases:
-        head = f"{name}" + "，".join(phrases[:4]) + "。"
+        head = f"{name}：" + "，".join(phrases[:4]) + "。"
     elif answers:
         head = "对话里 TA 提到：" + "".join(answers[:3])
     else:
@@ -126,7 +127,8 @@ def write_summary(state: DialogueState, other: Profile, dictionary: FieldDiction
         text = _model_summary(model, mat.name, material, other, dictionary, as_of, approved, stats)
         if text is not None:
             return text
-    for option in _summary_template(mat.name, list(mat.phrases.values()), answers, mat.self_text):
+    phrases = [p for f, p in mat.phrases.items() if f not in _SUMMARY_SKIP_FIELDS]
+    for option in _summary_template(mat.name, phrases, answers, mat.self_text):
         if not check_text(option, other, dictionary, as_of, approved=approved):
             return option
     return SUMMARY_EMPTY_TEXT

@@ -170,6 +170,9 @@ def _preference_numbers(owner: Profile) -> set[float]:
     return out
 
 
+IDEAL_SOURCE = "我想找什么样的人"
+
+
 @dataclass(frozen=True)
 class _Private:
     numbers: frozenset[float]
@@ -199,7 +202,7 @@ def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
     ideal = owner.texts.ideal_partner
     numbers |= _numbers([ideal])
     # 按句子和逗号切开，5 个字以上的片段原样出现就算泄露（换了说法的转述查不出来）
-    strings += [(s, "我想找什么样的人") for s in re.split(r"[。！？!?；;，,\n]", ideal) if len(s.strip()) >= 5]
+    strings += [(s, IDEAL_SOURCE) for s in re.split(r"[。！？!?；;，,\n]", ideal) if len(s.strip()) >= 5]
     return _Private(frozenset(numbers), tuple((s.strip(), w) for s, w in strings))
 
 
@@ -233,7 +236,11 @@ def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: 
             add("ungrounded", f"数字「{token}」在可以说的内容里找不到")
 
     tn = neutralize_questions(t)
+    # "我想找什么样的人"里的片段如果也出现在可以说的内容里（例如自己的关系目标），说出来不算泄露
+    public_blob = unicodedata.normalize("NFKC", "\n".join(material.lines()))
     for s, source in private.strings:
+        if source == IDEAL_SOURCE and unicodedata.normalize("NFKC", s) in public_blob:
+            continue
         if s and unicodedata.normalize("NFKC", s) in tn:
             add("match_only_leak", f"出现了{source}的「{s}」")
     return list(found.values())
