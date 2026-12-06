@@ -192,3 +192,15 @@ def test_public_fact_misjudged_as_leak_shows_as_uncertain_not_refused():
     d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
     assert not any("不想说" in line for line in d.uncertain) and any("兴趣爱好" in line for line in d.uncertain)
     assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []
+
+
+def test_skipped_field_item_still_shows_in_uncertain():
+    """提问模板撞上提问方自己还没确认的补充事实"开车"，这一项问不出口（skipped），仍要写进还不确定的地方。"""
+    e = DialogueEngine(DICT, DPARAMS)
+    w = woman("w1", extra_facts=[extra("爱好", "开车", confirmed=False)])
+    m = man("m1", facts={"has_car": fact(True)})
+    s = e.start({"m1": ["has_car"]}, w, m, AS_OF)
+    assert s.agenda[0].status == "skipped"
+    d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    assert d.uncertain == ["还没问到 TA 的出行的情况"]
+    assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []

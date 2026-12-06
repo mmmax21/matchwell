@@ -154,7 +154,7 @@ def uncertain_lines(state: DialogueState, viewer: Profile, other: Profile, param
     for item in state.agenda:
         if item.kind == "field" and item.answerer == other.user_id:
             topic = _topic(item.field or "", params, dictionary)
-            if item.status == "uncertain":
+            if item.status in ("uncertain", "skipped"):      # skipped：提问模板这次问不出口
                 lines.append(f"还没问到 TA {_about(topic)}")
             elif item.status == "declined":
                 lines.append(f"TA 暂时不想说{topic}")
