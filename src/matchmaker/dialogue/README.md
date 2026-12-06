@@ -40,6 +40,7 @@ violations = check_display(state, a, b, displays, dictionary, as_of, approved=ap
    "还不确定"。
 3. **收尾**：还有给主人的问题没解决时停在 `waiting_owner`；否则双方各说一句固定的结束语，`finished`。
 4. **继续**（`resume`）：逐个处理有回答的问题，没给回答的继续等。全部解决后收尾。已 `finished` 的状态原样返回。
+   主人回答后补出的轮次（说出事实、"TA 暂时不想说"）是欠对方的回答，不计入 `max_turns_per_side`，所以一方最多约两倍上限。
 
 每个 `SideAgent` 的构造函数只接收自己主人的档案，所有方法都不接收另一方的档案（有测试检查签名）。
 引擎给双方各建一个。
