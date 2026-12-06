@@ -159,3 +159,28 @@ def test_numbers_in_keeps_kg_and_plain_words():
 ])
 def test_colloquial_numbers_cannot_slip_through(text, speaker):
     assert {v.kind for v in check_text(text, speaker, DICT, AS_OF)} & {"preference_number", "match_only_leak"}
+
+
+# ---------------------------------------------------------------- 审查补充：和公开数字碰巧相同
+
+W30 = woman("w1", facts={"birth_year": 1996}, preferences=[hard("p1", "age", "<=", 30)])   # 本人 30 岁
+
+
+@pytest.mark.parametrize("text", ["她想找30岁以下的", "她希望对方不超过三十岁", "对方最好25-30岁", "她想找30+的"])
+def test_preference_range_is_caught_even_if_the_number_is_public(text):
+    assert "preference_number" in {v.kind for v in check_text(text, W30, DICT, AS_OF)}
+
+
+def test_own_public_number_without_range_still_passes():
+    assert check_text("她今年 30 岁", W30, DICT, AS_OF) == []
+
+
+def test_private_number_equal_to_a_public_number_is_caught_by_its_context():
+    w = woman("w1", facts={"birth_year": 1996, "income_wan": fact(30, visibility="match_only")})
+    for text in ("她年收入30万", "她一年能挣三十万"):
+        assert "match_only_leak" in {v.kind for v in check_text(text, w, DICT, AS_OF)}, text
+    assert check_text("她 30 岁，平时喜欢徒步", w, DICT, AS_OF) == []
+    # 反过来：年龄不能说、收入可以说
+    w2 = woman("w1", facts={"birth_year": fact(1996, visibility="match_only"), "income_wan": fact(30)})
+    assert check_text("她年收入 30 万", w2, DICT, AS_OF) == []
+    assert "match_only_leak" in {v.kind for v in check_text("她今年30岁", w2, DICT, AS_OF)}

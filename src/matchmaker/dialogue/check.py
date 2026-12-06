@@ -236,17 +236,54 @@ IDEAL_SOURCE = "我想找什么样的人"
 class _Private:
     numbers: frozenset[float]
     strings: tuple[tuple[str, str], ...]          # (说法, 来自哪里)
+    numeric_facts: tuple[tuple[str, float], ...] = ()     # (字段, 值)：不能说的数值事实
+
+
+# 数值事实在一句话里通常和这些字一起出现。数字和可以说的数字碰巧相同时（30 岁和年收入 30 万），
+# 靠同一小句里有没有这些字来判断说的是哪一项
+_NUMBER_CONTEXT = {
+    "age": ("岁", "年纪", "年龄"),
+    "birth_year": ("出生", "年生", "生于"),
+    "height_cm": ("身高", "个子", "厘米", "公分", "cm", "米"),
+    "weight_kg": ("体重", "公斤", "kg", "斤"),
+    "income_wan": ("收入", "年薪", "月薪", "工资", "薪水", "薪资", "挣", "赚"),
+    "assets_wan": ("资产", "存款", "身家", "积蓄", "存了"),
+}
+# 数字前后出现这些说法时是一个范围（30 岁以下、不超过 30、25-30），范围里的偏好数值即使碰巧能说也不行
+_RANGE_AFTER = re.compile(r"\s*(?:周岁|岁|万|元|块|厘米|公分|cm|公斤|kg|斤|年)?\s*"
+                          r"(?:以下|以上|以内|之内|之下|之上|上下|左右|开外|出头|\+|-|~|～|—|到|至)")
+_RANGE_BEFORE = re.compile(r"(?:不超过|不低于|不少于|不高于|不到|至少|最多|起码|最少|超过|高于|低于|大于|小于"
+                           r"|-|~|～|—|到|至)\s*$")
+_CLAUSE_BREAK = "。！？!?；;，、\n"
+
+
+def _clause(s: str, start: int, end: int) -> str:
+    """s[start:end] 所在的小句（逗号、句号等之间；数字里的千位逗号不算）。"""
+    def is_break(i: int) -> bool:
+        if s[i] in _CLAUSE_BREAK:
+            return True
+        return s[i] == "," and not (0 < i < len(s) - 1 and s[i - 1].isdigit() and s[i + 1].isdigit())
+    left = start
+    while left > 0 and not is_break(left - 1):
+        left -= 1
+    right = end
+    while right < len(s) and not is_break(right):
+        right += 1
+    return s[left:right]
 
 
 def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
                      approved: frozenset[str]) -> _Private:
     numbers: set[float] = set()
     strings: list[tuple[str, str]] = []
+    numeric: list[tuple[str, float]] = []
     for field, fd in dictionary.fields.items():
         acc = fact_access(owner, field, dictionary, as_of, approved)
         if not acc.private:
             continue
         numbers |= _value_numbers(acc.value)
+        if is_number(acc.value):
+            numeric.append((field, _key(acc.value)))
         if fd.derived_from is None:
             try:
                 strings += [(s, f"事实 {field}") for s in leak_strings(field, acc.value, dictionary)]
@@ -262,7 +299,7 @@ def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
     numbers |= _numbers([ideal])
     # 按句子和逗号切开，5 个字以上的片段原样出现就算泄露（换了说法的转述查不出来）
     strings += [(s, IDEAL_SOURCE) for s in re.split(r"[。！？!?；;，,\n]", ideal) if len(s.strip()) >= 5]
-    return _Private(frozenset(numbers), tuple((s.strip(), w) for s, w in strings))
+    return _Private(frozenset(numbers), tuple((s.strip(), w) for s, w in strings), tuple(numeric))
 
 
 def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: date,
@@ -281,8 +318,18 @@ def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: 
     material = sayable_material(speaker, dictionary, as_of, approved=approved)
     prefs = _preference_numbers(speaker)
     private = _private_content(speaker, dictionary, as_of, approved)
-    for token, values in numbers_in(t):
-        if values & material.numbers:
+    s = _normalize(text)
+    for start, end, token, values in _number_spans(s):
+        clause = _clause(s, start, end)
+        context_hit = False
+        for field, value in private.numeric_facts:
+            if value in values and any(k in clause for k in _NUMBER_CONTEXT.get(field, ())):
+                add("match_only_leak", f"数字「{token}」是不能对外说的事实 {field}")
+                context_hit = True
+        if values & prefs and (_RANGE_AFTER.match(s, end) or _RANGE_BEFORE.search(s[:start])):
+            add("preference_number", f"数字「{token}」是偏好或规则里的范围")
+            context_hit = True
+        if context_hit or values & material.numbers:
             continue
         hit = False
         if values & prefs:
