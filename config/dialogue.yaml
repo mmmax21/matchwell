@@ -1,0 +1,39 @@
+# 阶段 3a 两个 agent 互相了解（PRD 第 10 节）的参数。删掉某一行即使用代码里的默认值，写错键名会报错。
+# 每方轮数上限不在这里写：用 config/params.yaml 的 agent_turn_cap（阶段 3b 接入时覆盖 max_turns_per_side）。
+max_turn_chars: 200          # 模型改写的一句话最多多少字，超出就用固定文字
+share_topics_per_side: 3     # 没有要问的事时，每方最多主动介绍几件主人的事
+
+# 自由交流时按这个顺序挑主人可以说的事实
+share_fields: [occupation, interests, sleep_schedule, exercise, has_pet, hometown, drinking, smoking]
+
+# 各字段的提问模板。ask：问句；lead_in：提问方自己的哪个字段可以用来引出问题（已知、已确认、可以说时才用）；
+# topic：写"还不确定的地方"时这个字段怎么称呼。
+# 这些文字不能含数字、不能有"要求""必须"之类的口吻，也不能和任何字段的取值撞上（有测试逐条检查）。
+questions:
+  nickname: {ask: "该怎么称呼 TA 呢？", topic: "称呼"}
+  gender: {ask: "方便确认一下 TA 的性别吗？", topic: "性别"}
+  birth_year: {ask: "TA 是哪一年出生的？", topic: "年龄"}
+  height_cm: {ask: "TA 身高多少？", topic: "身高"}
+  weight_kg: {ask: "TA 的体重方便说说吗？", topic: "体重"}
+  education: {ask: "TA 的最高学历是？", topic: "学历"}
+  occupation: {ask: "TA 现在做什么工作？", topic: "职业"}
+  industry: {ask: "TA 在哪个行业？", topic: "行业"}
+  income_wan: {ask: "TA 收入方面方便聊聊吗？", topic: "收入"}
+  assets_wan: {ask: "TA 资产方面方便聊聊吗？", topic: "资产情况"}
+  district: {ask: "TA 平时住在哪个区？", lead_in: district, topic: "住在哪个区"}
+  hometown: {ask: "TA 老家是哪里的？", lead_in: hometown, topic: "老家"}
+  marital_status: {ask: "TA 之前的婚姻状况是怎样的？", topic: "婚姻状况"}
+  has_children: {ask: "TA 孩子方面是什么情况？", topic: "孩子的情况"}
+  wants_children: {ask: "TA 对将来要不要孩子有什么想法？", topic: "对要孩子的想法"}
+  relationship_goal: {ask: "TA 这次想找的是哪种关系？", topic: "想找的关系"}
+  has_pet: {ask: "TA 平时养小动物吗？", lead_in: has_pet, topic: "养小动物的情况"}
+  accepts_pets: {ask: "对养宠物怎么看？", lead_in: has_pet, topic: "对养宠物的看法"}
+  has_property: {ask: "TA 住房方面是什么情况？", topic: "住房的情况"}
+  has_car: {ask: "TA 平时开车吗？", topic: "出行的情况"}
+  smoking: {ask: "TA 平时抽烟吗？", lead_in: smoking, topic: "抽烟的习惯"}
+  drinking: {ask: "TA 平时喝酒吗？", lead_in: drinking, topic: "喝酒的习惯"}
+  hukou: {ask: "TA 的户口是在哪里？", topic: "户口"}
+  religion: {ask: "TA 有宗教信仰吗？", topic: "宗教信仰"}
+  interests: {ask: "TA 平时有什么爱好？", lead_in: interests, topic: "兴趣爱好"}
+  sleep_schedule: {ask: "TA 平时的作息习惯是怎样的？", lead_in: sleep_schedule, topic: "作息"}
+  exercise: {ask: "TA 平时运动多吗？", lead_in: exercise, topic: "运动习惯"}
