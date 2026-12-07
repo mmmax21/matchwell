@@ -84,7 +84,10 @@ class SideAgent:
     def _question(self, item: AgendaItem, kind, text: str) -> OwnerQuestion:
         question_id = f"{item.id}-{kind}"
         if kind == "permission" and item.field:
-            version = fingerprint([self.owner.profile_version, self.owner.facts[item.field].model_dump(mode="json")])
+            version = fingerprint([
+                item.asker, self.user_id, item.field, self.owner.profile_version,
+                self.owner.facts[item.field].model_dump(mode="json", exclude={"verified"}),
+            ])
             question_id = f"{question_id}-{version[:24]}"
         return OwnerQuestion(id=question_id, user_id=self.user_id, item_id=item.id, kind=kind,
                              field=item.field, text=text)

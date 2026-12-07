@@ -23,7 +23,7 @@ displays = [
 violations = check_display(state, a_latest, b_latest, displays, dictionary, as_of)
 ```
 
-只有硬条件复核通过、状态为 `finished` 且展示检查通过时，才能展示配对。日志和后台处理可以存放内部的 `DialogueState`，卡片只发给其 `viewer_id`。主人追问单独发送给 `OwnerQuestion.user_id`。
+只有硬条件复核通过、状态为 `finished` 且展示检查通过时，才能展示配对。日志和后台处理可以存放内部的 `DialogueState`，卡片只发给其 `viewer_id`。主人追问单独发送给 `OwnerQuestion.user_id`，调用方按配对实例关联问题和回应。
 
 `DialogueState` 和 `Display` 可存为 JSON。状态保存档案版本、值和可见性等字段状态的指纹，也包括昵称、补充事实、自我介绍及自定义问题的内容指纹。档案变化、缺少指纹的旧状态或对话内容被改动，都需要用最新档案重算待确认清单后重新 `start`。`resume` 和 `build_display` 抛出 `DialogueRebuildRequired`，`check_display` 返回 `rebuild_required`。调用方应在这时使已缓存的卡片和旧追问失效。产品流程中的展示前校验应读取最新档案。
 

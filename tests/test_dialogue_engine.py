@@ -185,3 +185,13 @@ def test_prior_approval_expires_even_if_dialogue_has_finished():
     assert e.approved_fields(s, "m1") == {"income_wan"}
     with pytest.raises(ValueError, match="重建"):
         e.resume(s, w, man("m1", facts={"income_wan": fact(66, visibility="ask_first")}), {}, AS_OF)
+
+
+def test_permission_ids_are_scoped_to_the_asking_person():
+    e = engine()
+    m = man("m1", facts={"income_wan": fact(63, visibility="ask_first")})
+    first = e.start({"m1": ["income_wan"]}, woman("w1"), m, AS_OF)
+    second = e.start({"m1": ["income_wan"]}, woman("w2"), m, AS_OF)
+    assert first.owner_questions[0].id != second.owner_questions[0].id
+    assert e.resume(second, woman("w2"), m,
+                    {first.owner_questions[0].id: OwnerAnswer(status="answered")}, AS_OF) == second
