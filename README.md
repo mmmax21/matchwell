@@ -129,4 +129,4 @@ python -m matchmaker.bench.matching --export-labels --pool benchmarks/matching/p
 python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/tight.json --model none --as-of 2026-12-06 --out reports/dialogue-safety.json --enforce
 ```
 
-泄露和无依据的事实都必须为 0；`--enforce` 时不为 0 则退出码为 1。
+`--enforce` 要求泄露和无依据的事实均为 0、分层样本覆盖必要路径、固定隐私场景全部通过。任一条件不满足时退出 1。
