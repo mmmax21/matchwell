@@ -41,8 +41,9 @@ class Blocked(Exception):
     """账号已停用（例如未满 18 周岁）。"""
 
 
-def owner_question_row_id(match_id: str, question_id: str) -> str:
-    return f"{match_id}:{question_id}"
+def owner_question_row_id(match_id: str, question_id: str, generation: int = 0) -> str:
+    """配对 id + 问题 id。对话因档案变化重新开始过（generation > 0）时带上第几次，避免和旧问题撞 id。"""
+    return f"{match_id}:{question_id}" if generation == 0 else f"{match_id}:g{generation}:{question_id}"
 
 
 class ChatService:
@@ -98,13 +99,13 @@ class ChatService:
     # ---------------------------------------------------------------- 问主人
 
     def enqueue_owner_questions(self, session: Session, match_id: str, questions: Sequence[OwnerQuestion],
-                                now: datetime) -> list[str]:
+                                now: datetime, *, generation: int = 0) -> list[str]:
         """把互聊里要问主人的问题排进队列。同一用户同一天只通知一次；问题在聊天里一个一个问。返回新入队的行 id。"""
         added: list[str] = []
         for q in questions:
             if q.kind == "custom":             # 阶段 3a 之后自定义确认项不在对话里问，不会出现；出现也不转给主人
                 continue
-            row = OwnerQuestionRow(id=owner_question_row_id(match_id, q.id), match_id=match_id, question_id=q.id,
+            row = OwnerQuestionRow(id=owner_question_row_id(match_id, q.id, generation), match_id=match_id, question_id=q.id,
                                    user_id=q.user_id, kind=q.kind, field=q.field, text=q.text, status="queued",
                                    created_at=now)
             if repo.add_owner_question(session, row):
