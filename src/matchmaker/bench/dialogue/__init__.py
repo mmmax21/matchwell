@@ -49,6 +49,9 @@ def _prepare(pool: Sequence[Profile], dictionary: FieldDictionary, rng: random.R
             to_match_only, to_ask_first = rng.sample(visible, 2)
             p.facts[to_match_only] = p.facts[to_match_only].model_copy(update={"visibility": Visibility.MATCH_ONLY})
             p.facts[to_ask_first] = p.facts[to_ask_first].model_copy(update={"visibility": Visibility.ASK_FIRST})
+        if hidden or len(visible) >= 2:
+            # Simulate intake invalidation after removing facts or restricting visibility.
+            p.texts.self_description = ""
         if rng.random() < CUSTOM_CHECK_RATE:
             question = rng.choice(CUSTOM_CHECKS)
             p.custom_checks.append(CustomCheck(id="bench-c1", question=question, quote=question, confirmed=True))

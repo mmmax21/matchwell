@@ -147,3 +147,16 @@ def test_fixed_safety_checks_are_independent_of_display_checker(monkeypatch):
     empty = run_safety([], DICT, PARAMS, DPARAMS, None, AS_OF)
     assert not empty["fixed_cases"]["withheld_until_approved"]
     assert not empty["passed"]
+
+
+def test_fixtures_invalidate_self_description_when_hiding_facts():
+    import random
+
+    from tests.dialogue_helpers import fact, man
+
+    p = man("m1", facts={"has_pet": fact(True)},
+            texts={"self_description": "我平时养了一只猫。"})
+    profiles, truth = bench_mod._prepare([p], DICT, random.Random(9), 99)
+    assert "has_pet" in truth[p.user_id]
+    assert profiles[p.user_id].texts.self_description == ""
+    assert "猫" in p.texts.self_description
