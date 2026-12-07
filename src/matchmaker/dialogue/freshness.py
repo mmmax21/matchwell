@@ -34,9 +34,15 @@ def profile_fingerprints(profile: Profile) -> dict[str, str]:
     }
 
 
+def state_fingerprint(state: DialogueState) -> str:
+    return fingerprint(state.model_dump(mode="json", exclude={"content_fingerprint"}))
+
+
 def assert_current(state: DialogueState, profiles: Iterable[Profile], as_of: date,
                    *, allowed_updates: set[tuple[str, str]] | None = None) -> None:
-    if state.source_year != as_of.year or set(state.source_fingerprints) != {state.a_id, state.b_id}:
+    if (state.source_year != as_of.year
+            or set(state.source_fingerprints) != {state.a_id, state.b_id}
+            or state.content_fingerprint != state_fingerprint(state)):
         raise DialogueRebuildRequired()
     allowed_updates = allowed_updates or set()
     for profile in profiles:

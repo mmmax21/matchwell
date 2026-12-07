@@ -10,7 +10,7 @@ import re
 from datetime import date
 from typing import MutableMapping
 
-from matchmaker.dialogue.check import check_text, sayable_material
+from matchmaker.dialogue.check import sayable_material
 from matchmaker.dialogue.freshness import DialogueRebuildRequired, assert_current
 from matchmaker.dialogue.model import DialogueState, Display
 from matchmaker.dialogue.params import DialogueParams
@@ -102,18 +102,10 @@ def write_summary(state: DialogueState, other: Profile, dictionary: FieldDiction
     mat = sayable_material(other, dictionary, as_of, approved=approved)
     answers = list(dict.fromkeys(t.text for t in state.turns if t.speaker == other.user_id and t.kind == "answer"))
     phrases = [p for f, p in mat.phrases.items() if f not in _SUMMARY_SKIP_FIELDS]
-    for option in _summary_template(mat.name, phrases, answers, mat.self_text):
-        if not check_text(option, other, dictionary, as_of, approved=approved):
-            return option
-    return SUMMARY_EMPTY_TEXT
+    return next(iter(_summary_template(mat.name, phrases, answers, mat.self_text)), SUMMARY_EMPTY_TEXT)
 
 
 # ---------------------------------------------------------------- 还不确定的地方
-
-
-def _topic(field: str, params: DialogueParams, dictionary: FieldDictionary) -> str:
-    tmpl = params.questions.get(field)
-    return tmpl.topic if tmpl is not None and tmpl.topic else plain_label(field, dictionary)
 
 
 def _about(topic: str) -> str:
@@ -126,13 +118,21 @@ def custom_reminder(question: str) -> str:
 
 def uncertain_lines(state: DialogueState, viewer: Profile, other: Profile, params: DialogueParams,
                     dictionary: FieldDictionary) -> list[str]:
+    return _uncertain_lines(state, viewer, other, dictionary)
+
+
+def _uncertain_lines(state: DialogueState, viewer: Profile, other: Profile,
+                     dictionary: FieldDictionary) -> list[str]:
     custom_checks = {c.id: c.question for c in viewer.custom_checks if c.confirmed}
     lines: list[str] = []
     for item in state.agenda:
         if item.kind == "field" and item.answerer == other.user_id:
-            topic = _topic(item.field or "", params, dictionary)
+            field = item.field or ""
+            topic = state.field_topics.get(field) or plain_label(field, dictionary)
             if item.status in ("uncertain", "skipped"):      # skipped：提问模板这次问不出口
                 lines.append(f"还没问到 TA {_about(topic)}")
+            elif item.status in ("withheld", "deferred"):
+                lines.append(f"这次没有聊到 TA {_about(topic)}")
             elif item.status == "declined":
                 lines.append(f"TA 暂时不想说{topic}")
         elif item.kind == "custom_check" and item.asker == viewer.user_id:
@@ -160,7 +160,7 @@ def build_display(state: DialogueState, viewer: Profile, other: Profile, diction
         summary=write_summary(state, other, dictionary, model, as_of, approved=approved_other, stats=stats),
         match_points=match_points(viewer, other, dictionary, as_of),
         uncertain=uncertain_lines(state, viewer, other, params, dictionary),
-        transcript=list(state.turns),
+        transcript=[t.model_copy(deep=True) for t in state.turns],
     )
 
 

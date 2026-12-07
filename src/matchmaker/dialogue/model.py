@@ -11,7 +11,7 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-TurnKind = Literal["ask", "answer", "share", "defer", "decline", "close"]
+TurnKind = Literal["ask", "answer", "share", "defer", "decline", "withheld", "close"]
 
 
 class DTurn(_Model):
@@ -23,7 +23,7 @@ class DTurn(_Model):
     refs: list[str] = Field(default_factory=list)
 
 
-ItemStatus = Literal["todo", "asked", "answered", "deferred", "declined", "uncertain", "skipped"]
+ItemStatus = Literal["todo", "asked", "answered", "deferred", "declined", "uncertain", "skipped", "withheld"]
 
 
 class AgendaItem(_Model):
@@ -62,6 +62,8 @@ class DialogueState(_Model):
     approved: dict[str, list[str]] = Field(default_factory=dict)
     source_fingerprints: dict[str, dict[str, str]] = Field(default_factory=dict)
     source_year: int | None = None
+    field_topics: dict[str, str] = Field(default_factory=dict)
+    content_fingerprint: str = ""
     status: Literal["in_progress", "waiting_owner", "finished"] = "in_progress"
 
 

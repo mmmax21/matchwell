@@ -12,17 +12,17 @@ from datetime import date
 from typing import Mapping, Sequence
 
 from matchmaker.dialogue.agenda import build_agenda
-from matchmaker.dialogue.freshness import assert_current, profile_fingerprints
+from matchmaker.dialogue.freshness import assert_current, profile_fingerprints, state_fingerprint
 from matchmaker.dialogue.model import AgendaItem, DialogueState, DTurn, OwnerAnswer
 from matchmaker.dialogue.params import DialogueParams
 from matchmaker.dialogue.phraser import Phraser
-from matchmaker.dialogue.phrases import CLOSE_TEXT, DECLINE_REFUSED_TEXT, fact_access
+from matchmaker.dialogue.phrases import CLOSE_TEXT, DECLINE_REFUSED_TEXT, fact_access, plain_label
 from matchmaker.dialogue.side import SideAgent
 from matchmaker.dictionary import FieldDictionary
 from matchmaker.llm import ChatModel
 from matchmaker.profile import Profile
 
-_STATUS_BY_KIND = {"answer": "answered", "decline": "declined", "defer": "deferred"}
+_STATUS_BY_KIND = {"answer": "answered", "decline": "declined", "defer": "deferred", "withheld": "withheld"}
 
 
 class DialogueEngine:
@@ -35,14 +35,19 @@ class DialogueEngine:
 
     def start(self, pending: Mapping[str, Sequence[str]], a: Profile, b: Profile, as_of: date) -> DialogueState:
         """建议程，两方轮流问和答，没有可问的就主动介绍；需要问主人时停在 waiting_owner。"""
+        agenda = build_agenda(pending, a, b, self.dictionary)
+        topics = {field: self.params.questions[field].topic for field in self.params.questions}
         state = DialogueState(
-            a_id=a.user_id, b_id=b.user_id, agenda=build_agenda(pending, a, b, self.dictionary),
+            a_id=a.user_id, b_id=b.user_id, agenda=agenda,
+            field_topics={item.field: topics.get(item.field) or plain_label(item.field, self.dictionary)
+                          for item in agenda if item.field},
             source_fingerprints={p.user_id: profile_fingerprints(p) for p in (a, b)},
             source_year=as_of.year,
         )
         sides = self._sides(state, a, b, as_of)
         self._converse(state, sides)
         self._finish_if_possible(state, sides)
+        state.content_fingerprint = state_fingerprint(state)
         return state
 
     def resume(self, state: DialogueState, a: Profile, b: Profile,
@@ -81,15 +86,16 @@ class DialogueEngine:
                     if q.field not in approved:
                         approved.append(q.field)
                 turn, follow_up = side.answer(item, self.approved_fields(state, side.user_id), ans.extra_topic)
-                if turn.kind in ("answer", "decline"):
+                if turn.kind in ("answer", "decline", "withheld"):
                     state.turns.append(turn)
                     item.status = _STATUS_BY_KIND[turn.kind]
                 elif follow_up is not None and follow_up.id not in {x.id for x in state.owner_questions}:
                     state.owner_questions.append(follow_up)        # 例如回答了事实，但这一项要先征得同意
                 else:
-                    item.status = "uncertain"                       # 档案里还是没有
+                    item.status = "uncertain"
         self._finish_if_possible(state, sides)
         state.source_fingerprints = {p.user_id: profile_fingerprints(p) for p in (a, b)}
+        state.content_fingerprint = state_fingerprint(state)
         return state
 
     def approved_fields(self, state: DialogueState, user_id: str) -> frozenset[str]:

@@ -192,9 +192,8 @@ def owner_name(owner: Profile, dictionary: FieldDictionary, as_of: date) -> str:
 # ---------------------------------------------------------------- 固定文字（不经过模型）
 
 DEFER_TEXT = "这个我需要问一下 TA，回头告诉你。"
-DECLINE_PRIVATE_TEXT = "这个不太方便说。"
+DECLINE_PRIVATE_TEXT = "这次先聊聊其他话题吧。"
 DECLINE_REFUSED_TEXT = "这个 TA 暂时不想说。"
-# 可以说的事实，固定说法却撞上了非公开内容（检查宁可误判）：不说成拒绝，也不去问主人
 UNSURE_TEXT = "这个我这边暂时说不准，见面时可以直接聊聊。"
 CLOSE_TEXT = "今天先了解到这里，谢谢！我回去跟{name}说说。"
 SUMMARY_EMPTY_TEXT = "TA 还没有留下太多介绍，可以看看下面的对话。"

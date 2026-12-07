@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 
-from matchmaker.dialogue.check import check_text
 from matchmaker.dialogue.freshness import fingerprint
 from matchmaker.dialogue.model import AgendaItem, DTurn, OwnerQuestion
 from matchmaker.dialogue.params import DialogueParams, QuestionTemplate
@@ -40,9 +39,6 @@ class SideAgent:
 
     # ------------------------------------------------------------ 小工具
 
-    def _ok(self, text: str, approved: frozenset[str] = frozenset()) -> bool:
-        return not check_text(text, self.owner, self.dictionary, self.as_of, approved=approved)
-
     def _turn(self, kind, item: AgendaItem | None, text: str, refs: list[str] | None = None) -> DTurn:
         return DTurn(speaker=self.user_id, kind=kind, item_id=item.id if item else None, text=text, refs=refs or [])
 
@@ -72,13 +68,9 @@ class SideAgent:
     def _ask_field(self, item: AgendaItem) -> DTurn | None:
         tmpl = self._template(item.field or "")
         lead = self._public_phrase(tmpl.lead_in) if tmpl.lead_in else None
-        if lead is not None and self._ok(f"{lead}，{tmpl.ask}"):
-            base, refs = f"{lead}，{tmpl.ask}", [f"fact:{tmpl.lead_in}"]
-        elif self._ok(tmpl.ask):
-            base, refs = tmpl.ask, []
-        else:
-            return None
-        return self._turn("ask", item, base, refs)
+        if lead is not None:
+            return self._turn("ask", item, f"{lead}，{tmpl.ask}", [f"fact:{tmpl.lead_in}"])
+        return self._turn("ask", item, tmpl.ask)
 
     # ------------------------------------------------------------ 回答
 
@@ -101,17 +93,15 @@ class SideAgent:
         field = item.field or ""
         acc = fact_access(self.owner, field, self.dictionary, self.as_of, approved)
         if acc.state == "public":
-            base = f"{self._public_phrase(field, approved)}。"
-            if self._ok(base, approved):
-                return self._turn("answer", item, base, [f"fact:{field}"]), None
-            # 极少见：说法和非公开内容撞上。主人没有拒绝，不能说成"不方便说"；记为 defer 且不问主人，
-            # 引擎收尾时把这一项记为"还不确定"
+            phrase = self._public_phrase(field, approved)
+            if phrase is not None:
+                return self._turn("answer", item, f"{phrase}。", [f"fact:{field}"]), None
             return self._turn("defer", item, UNSURE_TEXT), None
         if acc.state == "ask_first":
             text = f"对方想了解你的{plain_label(field, self.dictionary)}，可以告诉 TA 吗？"
             return self._turn("defer", item, DEFER_TEXT), self._question(item, "permission", text)
         if acc.state == "match_only":
-            return self._turn("decline", item, DECLINE_PRIVATE_TEXT), None
+            return self._turn("withheld", item, DECLINE_PRIVATE_TEXT), None
         if acc.state == "declined":
             return self._turn("decline", item, DECLINE_REFUSED_TEXT), None
         text = f"对方想了解一下：{self._owner_fact_question(field)}"   # 没有这一项，或还没确认
@@ -136,12 +126,8 @@ class SideAgent:
             phrase = self._public_phrase(field)
             if phrase is None:
                 continue
-            base = f"{phrase}。"
-            if self._ok(base):
-                return self._turn("share", None, base, [ref])
+            return self._turn("share", None, f"{phrase}。", [ref])
         self_text = self.owner.texts.self_description.strip()
         if self_text and "text:self" not in already:
-            base = f"{self.name}这样介绍自己：{self_text}"
-            if self._ok(base):
-                return self._turn("share", None, base, ["text:self"])
+            return self._turn("share", None, f"{self.name}这样介绍自己：{self_text}", ["text:self"])
         return None

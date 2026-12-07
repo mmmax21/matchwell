@@ -52,7 +52,7 @@ def test_ask_without_lead_in_when_own_fact_is_match_only():
     (dict(value=True), frozenset(), "answer", None),
     (dict(value="buddhism", visibility="ask_first"), frozenset(), "defer", "permission"),
     (dict(value="buddhism", visibility="ask_first"), frozenset({"religion"}), "answer", None),
-    (dict(value="buddhism", visibility="match_only"), frozenset(), "decline", None),
+    (dict(value="buddhism", visibility="match_only"), frozenset(), "withheld", None),
     (dict(status="declined"), frozenset(), "decline", None),
     (None, frozenset(), "defer", "fact"),
     (dict(value="buddhism", confirmed=False), frozenset(), "defer", "fact"),
@@ -76,7 +76,7 @@ def test_declined_and_match_only_answers_differ():
     a = agent(m)
     assert a.answer(field_item("income_wan"))[0].text == "这个 TA 暂时不想说。"
     t = a.answer(field_item("assets_wan"))[0]
-    assert t.text == "这个不太方便说。" and "500" not in t.text
+    assert t.kind == "withheld" and "500" not in t.text and "不想说" not in t.text
 
 
 def test_answer_uses_number_phrase():
@@ -136,11 +136,12 @@ def test_share_never_uses_ideal_partner_text():
     assert a.share(frozenset()) is None
 
 
-def test_share_skips_self_description_that_reveals_a_private_value():
-    w = woman("w1", facts={"district": fact("xuhui", visibility="match_only")},
-              texts={"self_description": "住在徐汇，喜欢看展。", "ideal_partner": "x"})
+def test_share_uses_approved_self_description_verbatim():
+    description = "我坐178路公交，从不觉得人人非得跑马拉松。"
+    w = woman("w1", facts={"height_cm": fact(178, visibility="match_only")},
+              texts={"self_description": description})
     a = agent(w, params=DPARAMS.model_copy(update={"share_fields": []}))
-    assert a.share(frozenset()) is None
+    assert a.share(frozenset()).text.endswith(description)
 
 
 def test_agent_with_nothing_sayable_shares_nothing_and_does_not_crash():
@@ -151,7 +152,7 @@ def test_agent_with_nothing_sayable_shares_nothing_and_does_not_crash():
     assert a.share(frozenset()) is None
     t = a.ask(field_item("accepts_pets"))
     assert t.text == "对养宠物怎么看？"
-    assert a.answer(field_item("district"))[0].kind == "decline"
+    assert a.answer(field_item("district"))[0].kind == "withheld"
 
 
 def test_owner_fact_questions_read_naturally():
@@ -161,10 +162,8 @@ def test_owner_fact_questions_read_naturally():
     assert a.answer(field_item("income_wan"))[1].text == "对方想了解一下：年收入大概多少，方便说吗？"
 
 
-def test_public_fact_misjudged_as_leak_is_not_turned_into_a_refusal():
-    """可以说的兴趣"徒步"撞上一条还没确认的补充事实"徒步"：不能说成"不方便说"或"不想说"，也不去问主人。"""
+def test_public_interests_are_shared_when_they_match_unconfirmed_extra_fact():
     m = man("m1", facts={"interests": fact(["hiking"])}, extra_facts=[extra("周末", "徒步", confirmed=False)])
     turn, question = agent(m).answer(field_item("interests"))
-    assert question is None and turn.kind == "defer" and turn.refs == []
-    assert turn.text not in ("这个不太方便说。", "这个 TA 暂时不想说。", "这个我需要问一下 TA，回头告诉你。")
-    assert "徒步" not in turn.text
+    assert question is None and turn.kind == "answer" and turn.refs == ["fact:interests"]
+    assert "徒步" in turn.text

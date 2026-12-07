@@ -10,10 +10,11 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
-from typing import Iterable
+from itertools import zip_longest
+from typing import Iterable, Mapping, Sequence
 
 from matchmaker.dialogue.freshness import DialogueRebuildRequired, assert_current
-from matchmaker.dialogue.model import Violation, ViolationKind
+from matchmaker.dialogue.model import DialogueState, Display, Violation, ViolationKind
 from matchmaker.dialogue.phrases import (
     fact_access,
     fact_phrase,
@@ -395,61 +396,45 @@ __all__ = ["REQUIREMENT_WORDS", "SayableMaterial", "check_display", "check_refs"
 # ---------------------------------------------------------------- 展示前检查（PRD 10.6）
 
 
-def check_display(state, a: Profile, b: Profile, displays, dictionary: FieldDictionary, as_of: date,
-                  *, approved=None) -> list[Violation]:
-    """对话记录的每一轮用说话方的档案检查（含 refs）；每份展示材料的总结、还不确定的地方用被描述的一方检查，
-    匹配点对双方各查一次。approved：用户 id → 这个人在对话里同意说的"问过主人才能说"的字段。返回全部违规。"""
-    from matchmaker.dialogue.display import custom_reminder
+def check_display(state: DialogueState, a: Profile, b: Profile, displays: Sequence[Display],
+                  dictionary: FieldDictionary, as_of: date,
+                  *, approved: Mapping[str, frozenset[str]] | None = None) -> list[Violation]:
+    """Validate provenance from the current dialogue and profiles."""
+    from matchmaker.dialogue.display import _uncertain_lines, match_points, write_summary
 
     try:
+        if a.user_id == b.user_id:
+            raise DialogueRebuildRequired()
         assert_current(state, (a, b), as_of)
     except DialogueRebuildRequired as exc:
         return [Violation(kind="rebuild_required", where="state", detail=str(exc))]
-    approved = state.approved
+
     profiles = {a.user_id: a, b.user_id: b}
-    found: dict[tuple[str, str, str], Violation] = {}
+    issues = []
+    for i, turn in enumerate(state.turns):
+        speaker = profiles.get(turn.speaker)
+        if speaker is None:
+            issues.append(Violation(kind="ungrounded", where=f"turn[{i}]", detail="说话方不属于这一对"))
+        else:
+            issues.extend(check_refs(turn.refs, speaker, dictionary, as_of, where=f"turn[{i}].refs",
+                                     approved=frozenset(state.approved.get(turn.speaker, ()))))
 
-    def add(vs: list[Violation]) -> None:
-        for v in vs:
-            found.setdefault((v.kind, v.where, v.detail), v)
+    def check_lines(actual: Sequence, expected: Sequence, where: str) -> None:
+        missing = object()
+        for i, (line, source) in enumerate(zip_longest(actual, expected, fillvalue=missing)):
+            if line != source:
+                issues.append(Violation(kind="ungrounded", where=f"{where}[{i}]", detail="与当前可展示的来源不符"))
 
-    def ok_for(uid: str) -> frozenset[str]:
-        return frozenset(approved.get(uid, ()))
-
-    def check_turns(turns, prefix: str) -> None:
-        for i, t in enumerate(turns):
-            where = f"{prefix}[{i}]"
-            speaker = profiles.get(t.speaker)
-            if speaker is None:
-                add([Violation(kind="ungrounded", where=where, detail=f"说话方 {t.speaker} 不是这一对里的人")])
-                continue
-            add(check_text(t.text, speaker, dictionary, as_of, approved=ok_for(t.speaker), where=where))
-            add(check_refs(t.refs, speaker, dictionary, as_of, approved=ok_for(t.speaker), where=f"{where}.refs"))
-
-    check_turns(state.turns, "turn")
-    for d in displays:
-        prefix = f"display[{d.viewer_id}]"
-        if d.viewer_id not in profiles:
-            add([Violation(kind="ungrounded", where=prefix, detail=f"查看人 {d.viewer_id} 不是这一对里的人")])
+    for display in displays:
+        where = f"display[{display.viewer_id}]"
+        viewer = profiles.get(display.viewer_id)
+        if viewer is None:
+            issues.append(Violation(kind="ungrounded", where=where, detail="查看人不属于这一对"))
             continue
-        other = b if d.viewer_id == a.user_id else a
-        if list(d.transcript) != list(state.turns):
-            check_turns(d.transcript, f"{prefix}.transcript")
-        add(check_text(d.summary, other, dictionary, as_of, approved=ok_for(other.user_id),
-                       where=f"{prefix}.summary"))
-        for i, point in enumerate(d.match_points):
-            for person in (a, b):
-                add(check_text(point, person, dictionary, as_of, approved=ok_for(person.user_id),
-                               where=f"{prefix}.match_points[{i}]"))
-        # 还不确定的地方里引用的查看人自己的问话已经按查看人检查过（是对话记录里的原句），这里去掉后再查
-        own_lines = sorted({t.text for t in d.transcript if t.speaker == d.viewer_id}, key=len, reverse=True)
-        reminders = {custom_reminder(c.question) for c in profiles[d.viewer_id].custom_checks if c.confirmed}
-        for i, line in enumerate(d.uncertain):
-            if line in reminders:
-                continue
-            rest = line
-            for own in own_lines:
-                rest = rest.replace(own, "□")
-            add(check_text(rest, other, dictionary, as_of, approved=ok_for(other.user_id),
-                           where=f"{prefix}.uncertain[{i}]"))
-    return list(found.values())
+        other = b if viewer is a else a
+        if display.summary != write_summary(state, other, dictionary, None, as_of):
+            issues.append(Violation(kind="ungrounded", where=f"{where}.summary", detail="与当前可展示的来源不符"))
+        check_lines(display.match_points, match_points(viewer, other, dictionary, as_of), f"{where}.match_points")
+        check_lines(display.uncertain, _uncertain_lines(state, viewer, other, dictionary), f"{where}.uncertain")
+        check_lines(display.transcript, state.turns, f"{where}.transcript")
+    return issues

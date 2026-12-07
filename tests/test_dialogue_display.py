@@ -3,6 +3,7 @@ from matchmaker.dialogue.display import build_display, match_points
 from matchmaker.dialogue.engine import DialogueEngine
 from matchmaker.dialogue.model import OwnerAnswer
 from matchmaker.dialogue.phrases import SUMMARY_EMPTY_TEXT
+from matchmaker.dictionary import Visibility
 from tests.dialogue_helpers import AS_OF, DICT, DPARAMS, ScriptedModel, check, extra, fact, hard, man, rule, woman
 
 LEAKY = "她要求对方必须 30 岁以下，资产 1000 万以上，不接受抽烟。"
@@ -134,7 +135,7 @@ def test_check_display_catches_tampered_turn():
     s = e.start({}, w, m, AS_OF)
     s.turns[0] = s.turns[0].model_copy(update={"text": "她要求必须 30 岁以下"})
     kinds = {v.kind for v in check_display(s, w, m, [], DICT, AS_OF)}
-    assert "requirement_wording" in kinds
+    assert kinds == {"rebuild_required"}
 
 
 def test_check_display_catches_ref_to_match_only_fact():
@@ -143,7 +144,7 @@ def test_check_display_catches_ref_to_match_only_fact():
     i = next(n for n, t in enumerate(s.turns) if t.speaker == "w1")
     s.turns[i] = s.turns[i].model_copy(update={"refs": ["fact:assets_wan"]})
     vs = check_display(s, w, m, [], DICT, AS_OF)
-    assert [(v.kind, v.where) for v in vs] == [("match_only_leak", f"turn[{i}].refs")]
+    assert [(v.kind, v.where) for v in vs] == [("rebuild_required", "state")]
 
 
 def test_check_display_catches_summary_with_other_sides_private_value():
@@ -153,7 +154,7 @@ def test_check_display_catches_summary_with_other_sides_private_value():
     d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
     bad = d.model_copy(update={"summary": "小王年收入 40 万，信佛教。"})
     vs = check_display(s, w, m, [bad], DICT, AS_OF)
-    assert {v.kind for v in vs} == {"match_only_leak"} and all(v.where == "display[w1].summary" for v in vs)
+    assert vs and all(v.where == "display[w1].summary" for v in vs)
     # 调用方自己传入字段名不能代替主人同意
     ok = d.model_copy(update={"summary": "小王信佛教。"})
     assert check_display(s, w, m, [ok], DICT, AS_OF, approved={"m1": frozenset({"religion"})})
@@ -175,27 +176,44 @@ def test_summary_template_skips_gender_and_uses_age():
     assert d.summary.startswith("小王：33 岁，身高 178 厘米") and "男生" not in d.summary and "1993" not in d.summary
 
 
-def test_public_fact_misjudged_as_leak_shows_as_uncertain_not_refused():
-    e = DialogueEngine(DICT, DPARAMS)
+def test_public_fact_and_own_self_description_pass_by_provenance():
     w = woman("w1")
-    m = man("m1", facts={"interests": fact(["hiking"])}, extra_facts=[extra("周末", "徒步", confirmed=False)])
-    s = e.start({"m1": ["interests"]}, w, m, AS_OF)
-    assert s.status == "finished" and s.owner_questions == [] and s.agenda[0].status == "uncertain"
+    m = man("m1", facts={"interests": fact(["hiking"]), "height_cm": fact(178, visibility="match_only")},
+            texts={"self_description": "我坐178路公交，从不觉得人人非得跑马拉松。"},
+            extra_facts=[extra("周末", "徒步", confirmed=False)])
+    s = _state(w, m, {"m1": ["interests"]})
+    assert s.status == "finished" and not s.owner_questions and s.agenda[0].status == "answered"
     d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
-    assert not any("不想说" in line for line in d.uncertain) and any("兴趣爱好" in line for line in d.uncertain)
-    assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []
+    assert "178路公交" in d.summary and "非得" in d.summary
+    assert any("徒步" in t.text for t in d.transcript)
+    assert check_display(s, w, m, [d], DICT, AS_OF) == []
 
 
-def test_skipped_field_item_still_shows_in_uncertain():
-    """提问模板撞上提问方自己还没确认的补充事实"开车"，这一项问不出口（skipped），仍要写进还不确定的地方。"""
-    e = DialogueEngine(DICT, DPARAMS)
-    w = woman("w1", extra_facts=[extra("爱好", "开车", confirmed=False)])
-    m = man("m1", facts={"has_car": fact(True)})
-    s = e.start({"m1": ["has_car"]}, w, m, AS_OF)
-    assert s.agenda[0].status == "skipped"
+def test_system_withholding_does_not_claim_the_owner_declined():
+    w = woman("w1")
+    m = man("m1", facts={"has_pet": fact(True, visibility="match_only"), "has_car": fact(confirmed=False, value=True)})
+    s = _state(w, m, {"m1": ["has_pet", "has_car"]})
     d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
-    assert d.uncertain == ["还没问到 TA 的出行的情况"]
-    assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []
+    assert [q.field for q in s.owner_questions] == ["has_car"]
+    assert d.uncertain == ["这次没有聊到 TA 的养小动物的情况", "这次没有聊到 TA 的出行的情况"]
+
+
+def test_uncertain_cannot_relabel_the_viewers_words_as_the_others_answer():
+    w = woman("w1", facts={"occupation": fact("鹭鸶生态观测站站长")})
+    m = man("m1", facts={"occupation": fact("鹭鸶生态观测站站长", visibility="match_only")})
+    s = _state(w, m)
+    own = next(t.text for t in s.turns if t.speaker == w.user_id and t.kind == "share")
+    d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    bad = d.model_copy(update={"uncertain": [f"TA 的回答是：{own}"]})
+    assert any(v.where == "display[w1].uncertain[0]" for v in check_display(s, w, m, [bad], DICT, AS_OF))
+
+
+def test_unsupported_shared_fact_fails_display_check():
+    w, m = woman("w1"), man("m1")
+    s = _state(w, m)
+    d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    bad = d.model_copy(update={"match_points": ["你们都经营私人马术俱乐部。"]})
+    assert any(v.where == "display[w1].match_points[0]" for v in check_display(s, w, m, [bad], DICT, AS_OF))
 
 
 def test_changed_profiles_and_legacy_snapshots_cannot_publish_old_material():
@@ -214,7 +232,7 @@ def test_changed_profiles_and_legacy_snapshots_cannot_publish_old_material():
         lambda p: p.facts.pop("nickname"),
         lambda p: p.facts.pop("occupation"),
         lambda p: setattr(p.facts["occupation"], "value", "咖啡师"),
-        lambda p: setattr(p.facts["occupation"], "visibility", "match_only"),
+        lambda p: setattr(p.facts["occupation"], "visibility", Visibility.MATCH_ONLY),
         lambda p: setattr(p.facts["occupation"], "confirmed", False),
         lambda p: setattr(p.extra_facts[0], "answer", "去马术俱乐部"),
         lambda p: setattr(p.texts, "self_description", "平时喜欢骑马"),
