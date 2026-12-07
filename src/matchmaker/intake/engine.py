@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
+from typing import Literal
 
 from matchmaker.dictionary import FieldDictionary
 from matchmaker.intake.controller import PoolCounter, absorb, next_goal, visibility_settings
@@ -14,11 +15,19 @@ from matchmaker.intake.extractor import TurnExtractor
 from matchmaker.intake.params import IntakeParams
 from matchmaker.intake.patch import MAX_TEXT_CHARS, Rejected, SetText, apply_patch
 from matchmaker.intake.responder import Responder, unsafe_self_description
-from matchmaker.intake.state import Goal, IntakeState, Turn, clean_text
+from matchmaker.intake.state import Goal, IntakeState, OwnerKind, Turn, clean_text
 from matchmaker.intake.texts import fallback_text
 from matchmaker.profile import Profile
 
 TEXT_KEYS = ("self_description", "ideal_partner")
+OWNER_QUESTION_PREFIX = "有位可能合适的对象想了解："
+
+
+@dataclass(frozen=True)
+class OwnerOutcome:
+    """配对里"问主人"的结果（阶段 3b）。pending：这一轮还判断不出来，问题留着等下一轮或超时。"""
+    question_id: str
+    status: Literal["answered", "declined", "pending"]
 
 
 @dataclass(frozen=True)
@@ -27,6 +36,7 @@ class StepResult:
     reply: str
     goal: Goal
     rejected: tuple[Rejected, ...]
+    owner_outcome: OwnerOutcome | None = None        # 只在有还没得到结果的"问主人"时有值
 
 
 def _manual_text_field(goal: Goal | None) -> str | None:
@@ -69,6 +79,8 @@ class IntakeEngine:
                 s, goal = self._next(s, as_of)
             else:
                 goal = s.awaiting
+            if goal.kind == "owner_question":
+                return self._record(s, goal, goal.content, ())
             return self._reply(s, goal, ())
 
         awaiting = s.awaiting
@@ -97,11 +109,57 @@ class IntakeEngine:
                                  as_of, self.params, visibility_overrides=overrides)
         rejected.extend(result.rejected)
         s = absorb(s, result, self.dictionary, as_of, self.params)
+        outcome = self._owner_outcome(s, awaiting, result.signals)
+        if outcome is not None and outcome.status != "pending":
+            s.owner_question = None
         s, goal = self._next(s, as_of)
         if goal.kind == "draft_texts":
             s, goal, more = self._draft(s, goal, awaiting, as_of)
             rejected.extend(more)
-        return self._reply(s, goal, tuple(rejected))
+        r = self._reply(s, goal, tuple(rejected))
+        return StepResult(state=r.state, reply=r.reply, goal=r.goal, rejected=r.rejected, owner_outcome=outcome)
+
+    @staticmethod
+    def _owner_outcome(s: IntakeState, awaiting: Goal | None, signals) -> OwnerOutcome | None:
+        """确定性判断"问主人"有没有结果。
+
+        fact：这个字段已知且已确认 → answered；记为拒绝回答 → declined。新说的事实要先经过确认（confirm_items），
+        所以常常要到下一轮才是 answered。permission：只看紧接着问题的那一轮，肯定 → answered，否定 → declined。
+        """
+        q = s.owner_question
+        if q is None or q.question_id is None:
+            return None
+        status = "pending"
+        if q.owner_kind == "fact":
+            fact = s.profile.facts.get(q.field or "")
+            if fact is not None and fact.status == "declined":
+                status = "declined"
+            elif fact is not None and fact.value is not None and fact.confirmed:
+                status = "answered"
+        elif awaiting is not None and awaiting.kind == "owner_question" and awaiting.question_id == q.question_id:
+            sig = set(signals)
+            if "deny" in sig and "affirm" not in sig:
+                status = "declined"
+            elif "affirm" in sig and "deny" not in sig:
+                status = "answered"
+        return OwnerOutcome(question_id=q.question_id, status=status)
+
+    def ask_owner(self, state: IntakeState, question_id: str, kind: OwnerKind, field: str | None,
+                  text: str) -> StepResult:
+        """替配对里的对方问主人一件事（PRD 10.3）。固定文字，不调用模型；之后的 step 照常提取，并给出 owner_outcome。
+
+        fact：问一个还不知道（或还没确认）的事实；permission：问"问过主人才能说"的事实能不能告诉对方。
+        """
+        if kind not in ("fact", "permission"):
+            raise ValueError(f"不支持的问主人种类：{kind}")
+        if kind == "fact" and (field is None or field not in self.dictionary.fields):
+            raise ValueError(f"问事实必须给出字段字典里的字段：{field}")
+        s = state.model_copy(deep=True)
+        goal = Goal(kind="owner_question", field=field, content=OWNER_QUESTION_PREFIX + clean_text(text).strip(),
+                    question_id=question_id, owner_kind=kind)
+        s.awaiting = goal
+        s.owner_question = goal
+        return self._record(s, goal, goal.content, ())
 
     def set_photo_count(self, state: IntakeState, count: int) -> IntakeState:
         return state.model_copy(update={"photo_count": max(0, int(count))}, deep=True)

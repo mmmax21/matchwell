@@ -86,6 +86,8 @@
 | `clarify_rule`（问"放宽到多少，还是完全不限"） | 完全不限、无所谓 | `no_limit`（给了具体边界时，改为带 id 的 `upsert_rule`，action 用 `replace`） |
 | `clarify_rule` | 说不清、先跳过、原样保留 | `unsure` |
 | `clarify_vague`（问一条说不清的需求具体指什么） | 其实没要求、无所谓 / 说不好 | `no_limit` / `unsure`（给了具体范围时，改为输出偏好；不要再输出 `note_vague`） |
+| `owner_question`，问的是能不能把某件事告诉对方（"可以告诉 TA 吗？"） | 可以、能说 / 不行、先别说 | `affirm` / `deny` |
+| `owner_question`，问的是用户的某个事实（带"字段"） | 说出了这件事 | 照常输出 `set_fact`；不想说时输出 `decline_fact` |
 
 - 用户在肯定的同时又改了内容（"对，不过年龄改成35"），既输出 `affirm`，也输出修改指令。
 - 用户在确认一条具体偏好时，明确说这个方面完全没有要求，除了否认或删除该条偏好，还要输出 `no_limit`。
