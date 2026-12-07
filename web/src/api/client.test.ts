@@ -31,6 +31,25 @@ describe("request", () => {
     off();
   });
 
+  it("旧 token 的请求迟到返回 401 时，不清掉新登录的 token", async () => {
+    let release!: () => void;
+    server.use(http.get("/api/slow", async () => {
+      await new Promise<void>((r) => { release = r; });
+      return HttpResponse.json({ error: { code: "unauthorized", message: "请先登录" } }, { status: 401 });
+    }));
+    auth.set("old");
+    const cb = vi.fn();
+    const off = auth.onUnauthorized(cb);
+    const pending = request("GET", "/api/slow").catch((e: unknown) => e);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    auth.set("new");                                   // 这期间重新登录了
+    release();
+    expect(await pending).toMatchObject({ status: 401 });
+    expect(auth.get()).toBe("new");
+    expect(cb).not.toHaveBeenCalled();
+    off();
+  });
+
   it("204 返回 undefined；网络失败时抛出 code 为 network 的 ApiError", async () => {
     server.use(
       http.post("/api/ok", () => new HttpResponse(null, { status: 204 })),

@@ -84,7 +84,8 @@ export async function request<T>(method: string, path: string, body?: unknown): 
     }
   }
   if (!res.ok) {
-    if (res.status === 401) {
+    // 只有当前还在用的 token 失效时才退出登录；换了账号或重新登录之后，旧请求迟到的 401 不算数
+    if (res.status === 401 && auth.get() === token) {
       auth.clear();
       for (const cb of [...unauthorizedListeners]) cb();
     }
