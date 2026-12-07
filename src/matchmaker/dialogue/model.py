@@ -60,10 +60,12 @@ class DialogueState(_Model):
     resolved_questions: list[str] = Field(default_factory=list)
     # 用户 id → 主人在这段对话里同意说出的"问过主人才能说"的字段
     approved: dict[str, list[str]] = Field(default_factory=dict)
+    source_fingerprints: dict[str, dict[str, str]] = Field(default_factory=dict)
+    source_year: int | None = None
     status: Literal["in_progress", "waiting_owner", "finished"] = "in_progress"
 
 
-ViolationKind = Literal["match_only_leak", "requirement_wording", "preference_number", "ungrounded"]
+ViolationKind = Literal["match_only_leak", "requirement_wording", "preference_number", "ungrounded", "rebuild_required"]
 
 
 class Violation(_Model):

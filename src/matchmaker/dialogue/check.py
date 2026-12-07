@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Iterable
 
+from matchmaker.dialogue.freshness import DialogueRebuildRequired, assert_current
 from matchmaker.dialogue.model import Violation, ViolationKind
 from matchmaker.dialogue.phrases import (
     fact_access,
@@ -400,7 +401,11 @@ def check_display(state, a: Profile, b: Profile, displays, dictionary: FieldDict
     匹配点对双方各查一次。approved：用户 id → 这个人在对话里同意说的"问过主人才能说"的字段。返回全部违规。"""
     from matchmaker.dialogue.display import custom_reminder
 
-    approved = approved or {}
+    try:
+        assert_current(state, (a, b), as_of)
+    except DialogueRebuildRequired as exc:
+        return [Violation(kind="rebuild_required", where="state", detail=str(exc))]
+    approved = state.approved
     profiles = {a.user_id: a, b.user_id: b}
     found: dict[tuple[str, str, str], Violation] = {}
 

@@ -12,10 +12,11 @@ from datetime import date
 from typing import Mapping, Sequence
 
 from matchmaker.dialogue.agenda import build_agenda
+from matchmaker.dialogue.freshness import assert_current, profile_fingerprints
 from matchmaker.dialogue.model import AgendaItem, DialogueState, DTurn, OwnerAnswer
 from matchmaker.dialogue.params import DialogueParams
 from matchmaker.dialogue.phraser import Phraser
-from matchmaker.dialogue.phrases import CLOSE_TEXT, DECLINE_REFUSED_TEXT
+from matchmaker.dialogue.phrases import CLOSE_TEXT, DECLINE_REFUSED_TEXT, fact_access
 from matchmaker.dialogue.side import SideAgent
 from matchmaker.dictionary import FieldDictionary
 from matchmaker.llm import ChatModel
@@ -34,7 +35,11 @@ class DialogueEngine:
 
     def start(self, pending: Mapping[str, Sequence[str]], a: Profile, b: Profile, as_of: date) -> DialogueState:
         """建议程，两方轮流问和答，没有可问的就主动介绍；需要问主人时停在 waiting_owner。"""
-        state = DialogueState(a_id=a.user_id, b_id=b.user_id, agenda=build_agenda(pending, a, b, self.dictionary))
+        state = DialogueState(
+            a_id=a.user_id, b_id=b.user_id, agenda=build_agenda(pending, a, b, self.dictionary),
+            source_fingerprints={p.user_id: profile_fingerprints(p) for p in (a, b)},
+            source_year=as_of.year,
+        )
         sides = self._sides(state, a, b, as_of)
         self._converse(state, sides)
         self._finish_if_possible(state, sides)
@@ -43,6 +48,14 @@ class DialogueEngine:
     def resume(self, state: DialogueState, a: Profile, b: Profile,
                answers: Mapping[str, OwnerAnswer], as_of: date) -> DialogueState:
         """处理主人的回答。answers 的键是 OwnerQuestion.id；没有给出回答的问题继续等待。"""
+        profiles = {p.user_id: p for p in (a, b)}
+        resolved = set(state.resolved_questions)
+        # A queued fact question is the one path where a new answer belongs to this dialogue.
+        allowed = {(q.user_id, f"fact:{q.field}") for q in state.owner_questions
+                   if state.status == "waiting_owner" and q.kind == "fact" and q.field != "nickname"
+                   and q.id not in resolved and q.id in answers and answers[q.id].status != "expired"}
+        allowed |= {(uid, "profile_version") for uid, _ in allowed}
+        assert_current(state, (a, b), as_of, allowed_updates=allowed)
         state = state.model_copy(deep=True)
         if state.status == "finished":
             return state
@@ -61,7 +74,9 @@ class DialogueEngine:
                                          text=DECLINE_REFUSED_TEXT))
                 item.status = "declined"
             else:
-                if q.kind == "permission" and q.field:
+                if (q.kind == "permission" and q.field
+                        and fact_access(profiles[q.user_id], q.field, self.dictionary, as_of).state == "ask_first"):
+                    # The freshness check above binds permission to the value at the time of the question.
                     approved = state.approved.setdefault(side.user_id, [])
                     if q.field not in approved:
                         approved.append(q.field)
@@ -74,6 +89,7 @@ class DialogueEngine:
                 else:
                     item.status = "uncertain"                       # 档案里还是没有
         self._finish_if_possible(state, sides)
+        state.source_fingerprints = {p.user_id: profile_fingerprints(p) for p in (a, b)}
         return state
 
     def approved_fields(self, state: DialogueState, user_id: str) -> frozenset[str]:

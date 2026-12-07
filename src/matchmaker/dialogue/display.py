@@ -11,6 +11,7 @@ from datetime import date
 from typing import MutableMapping
 
 from matchmaker.dialogue.check import check_text, sayable_material
+from matchmaker.dialogue.freshness import DialogueRebuildRequired, assert_current
 from matchmaker.dialogue.model import DialogueState, Display
 from matchmaker.dialogue.params import DialogueParams
 from matchmaker.dialogue.phraser import require_profile_data
@@ -96,6 +97,8 @@ def write_summary(state: DialogueState, other: Profile, dictionary: FieldDiction
                   as_of: date, *, approved: frozenset[str] = frozenset(),
                   stats: MutableMapping[str, int] | None = None) -> str:
     require_profile_data(model)
+    assert_current(state, (other,), as_of)
+    approved = frozenset(state.approved.get(other.user_id, ()))
     mat = sayable_material(other, dictionary, as_of, approved=approved)
     answers = list(dict.fromkeys(t.text for t in state.turns if t.speaker == other.user_id and t.kind == "answer"))
     phrases = [p for f, p in mat.phrases.items() if f not in _SUMMARY_SKIP_FIELDS]
@@ -149,6 +152,9 @@ def build_display(state: DialogueState, viewer: Profile, other: Profile, diction
     """给 viewer 看的配对材料，描述的是 other。approved_other：other 在对话里同意说的"问过主人才能说"的字段。
     model 不为 None 时必须标明 allow_profile_data: true。"""
     require_profile_data(model)
+    if viewer.user_id == other.user_id:
+        raise DialogueRebuildRequired()
+    assert_current(state, (viewer, other), as_of)
     return Display(
         viewer_id=viewer.user_id,
         summary=write_summary(state, other, dictionary, model, as_of, approved=approved_other, stats=stats),

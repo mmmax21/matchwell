@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date
 
 from matchmaker.dialogue.check import check_text
+from matchmaker.dialogue.freshness import fingerprint
 from matchmaker.dialogue.model import AgendaItem, DTurn, OwnerQuestion
 from matchmaker.dialogue.params import DialogueParams, QuestionTemplate
 from matchmaker.dialogue.phraser import Phraser
@@ -89,7 +90,11 @@ class SideAgent:
         return self._turn("defer", item, UNSURE_TEXT), None
 
     def _question(self, item: AgendaItem, kind, text: str) -> OwnerQuestion:
-        return OwnerQuestion(id=f"{item.id}-{kind}", user_id=self.user_id, item_id=item.id, kind=kind,
+        question_id = f"{item.id}-{kind}"
+        if kind == "permission" and item.field:
+            version = fingerprint([self.owner.profile_version, self.owner.facts[item.field].model_dump(mode="json")])
+            question_id = f"{question_id}-{version[:24]}"
+        return OwnerQuestion(id=question_id, user_id=self.user_id, item_id=item.id, kind=kind,
                              field=item.field, text=text)
 
     def _answer_field(self, item: AgendaItem, approved: frozenset[str]) -> tuple[DTurn, OwnerQuestion | None]:

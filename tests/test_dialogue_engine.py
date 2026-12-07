@@ -152,3 +152,36 @@ def test_every_turn_passes_check_text_even_with_leaky_model():
     for t in s.turns:
         assert check_text(t.text, profiles[t.speaker], DICT, AS_OF) == [], t.text
     assert e.phraser.attempts == e.phraser.fallbacks == 0
+
+
+def test_permission_answer_cannot_approve_a_different_value_or_visibility():
+    import pytest
+
+    e = engine()
+    w = woman("w1")
+    original = man("m1", facts={"income_wan": fact(63, visibility="ask_first")})
+    s = e.start({"m1": ["income_wan"]}, w, original, AS_OF)
+    q = s.owner_questions[0]
+    for latest in (fact(66, visibility="ask_first"), fact(63, visibility="match_only")):
+        m = man("m1", facts={"income_wan": latest})
+        with pytest.raises(ValueError, match="重建"):
+            e.resume(s, w, m, {q.id: OwnerAnswer(status="answered")}, AS_OF)
+        assert not e.approved_fields(s, "m1")
+    rebuilt = e.start({"m1": ["income_wan"]}, w,
+                      man("m1", facts={"income_wan": fact(66, visibility="ask_first")}), AS_OF)
+    assert [q.kind for q in rebuilt.owner_questions] == ["permission"]
+    renewed = man("m1", facts={"income_wan": fact(66, visibility="ask_first")})
+    assert e.resume(rebuilt, w, renewed, {q.id: OwnerAnswer(status="answered")}, AS_OF) == rebuilt
+
+
+def test_prior_approval_expires_even_if_dialogue_has_finished():
+    import pytest
+
+    e = engine()
+    w = woman("w1")
+    m = man("m1", facts={"income_wan": fact(63, visibility="ask_first")})
+    s = e.start({"m1": ["income_wan"]}, w, m, AS_OF)
+    s = e.resume(s, w, m, {s.owner_questions[0].id: OwnerAnswer(status="answered")}, AS_OF)
+    assert e.approved_fields(s, "m1") == {"income_wan"}
+    with pytest.raises(ValueError, match="重建"):
+        e.resume(s, w, man("m1", facts={"income_wan": fact(66, visibility="ask_first")}), {}, AS_OF)

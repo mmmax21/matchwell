@@ -154,9 +154,9 @@ def test_check_display_catches_summary_with_other_sides_private_value():
     bad = d.model_copy(update={"summary": "小王年收入 40 万，信佛教。"})
     vs = check_display(s, w, m, [bad], DICT, AS_OF)
     assert {v.kind for v in vs} == {"match_only_leak"} and all(v.where == "display[w1].summary" for v in vs)
-    # 同一个值，男方同意说宗教信仰之后就不算泄露
+    # 调用方自己传入字段名不能代替主人同意
     ok = d.model_copy(update={"summary": "小王信佛教。"})
-    assert check_display(s, w, m, [ok], DICT, AS_OF, approved={"m1": frozenset({"religion"})}) == []
+    assert check_display(s, w, m, [ok], DICT, AS_OF, approved={"m1": frozenset({"religion"})})
 
 
 def test_check_display_catches_tampered_transcript_and_match_point():
@@ -196,3 +196,34 @@ def test_skipped_field_item_still_shows_in_uncertain():
     d = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
     assert d.uncertain == ["还没问到 TA 的出行的情况"]
     assert check_display(s, w, m, [d, build_display(s, m, w, DICT, DPARAMS, None, AS_OF)], DICT, AS_OF) == []
+
+
+def test_changed_profiles_and_legacy_snapshots_cannot_publish_old_material():
+    import pytest
+
+    from matchmaker.dialogue.model import DialogueState
+
+    w = woman("w1")
+    m = man("m1", nickname="鹭鸶观测员", facts={"occupation": fact("天文馆站长")},
+            extra_facts=[extra("周末安排", "去天文馆")])
+    s = _state(w, m, {"m1": ["occupation"]})
+    old = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    s = DialogueState.model_validate_json(s.model_dump_json())
+    assert check_display(s, w, m, [old], DICT, AS_OF) == []
+    edits = [
+        lambda p: p.facts.pop("nickname"),
+        lambda p: p.facts.pop("occupation"),
+        lambda p: setattr(p.facts["occupation"], "value", "咖啡师"),
+        lambda p: setattr(p.facts["occupation"], "visibility", "match_only"),
+        lambda p: setattr(p.facts["occupation"], "confirmed", False),
+        lambda p: setattr(p.extra_facts[0], "answer", "去马术俱乐部"),
+        lambda p: setattr(p.texts, "self_description", "平时喜欢骑马"),
+    ]
+    for edit in edits:
+        latest = m.model_copy(deep=True)
+        edit(latest)
+        with pytest.raises(ValueError, match="重建"):
+            build_display(s, w, latest, DICT, DPARAMS, None, AS_OF)
+        assert [v.kind for v in check_display(s, w, latest, [old], DICT, AS_OF)] == ["rebuild_required"]
+    legacy = DialogueState(a_id=w.user_id, b_id=m.user_id, agenda=[], turns=s.turns, status="finished")
+    assert [v.kind for v in check_display(legacy, w, m, [old], DICT, AS_OF)] == ["rebuild_required"]
