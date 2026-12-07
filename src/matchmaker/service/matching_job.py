@@ -63,8 +63,9 @@ def build_context(session: Session, today: date) -> MatchContext:
         ended = local_date(m.ended_at) if m.ended_at is not None else None
         last = max((d for d in (prev.last_ended, ended) if d is not None), default=None)
         history[key] = PairHistory(prev.times_paired + 1, last)
+        if m.status != "ended":
+            active_pairs.add(key)            # 两人之间有进行中的配对（包括交换微信之后、不占名额的阶段）就不再配
         if m.occupies_slot:
-            active_pairs.add(key)
             for uid in (m.a_id, m.b_id):
                 active_counts[uid] = active_counts.get(uid, 0) + 1
     blocked = {ordered_pair(b.user_id, b.other_id) for b in session.scalars(select(Block))}
@@ -107,11 +108,15 @@ def run_daily_matching(session: Session, dictionary: FieldDictionary, params: Pa
     if not repo.claim_job_run(session, JOB_NAME, today.isoformat(), now):
         return []
     pool = current_pool(session)
-    if not pool_ready(pool, params, dictionary, today):
-        return []
-    if repo.claim_job_run(session, "pool_open", "once", now):
+    # 最低人数是开闸条件（PRD 9.1"达到之前不运行匹配"）：第一次达到后匹配就开始了，之后有人暂时离开池子不再停
+    if not repo.has_job_run(session, "pool_open", "once"):
+        if not pool_ready(pool, params, dictionary, today):
+            return []
+        repo.claim_job_run(session, "pool_open", "once", now)
         for p in pool:
             notify.enqueue(session, p.user_id, "pool_open", f"pool_open:{p.user_id}", now)
+    # 匹配引擎每次运行也按最低人数把关（matching 模块不改）：开闸之后传给它的最低人数降到 1
+    params = params.model_copy(update={"min_pool_per_gender": 1})
     by_id = {u.id: u for u in repo.users_with_status(session, "in_pool")}
     engine = MatchEngine(dictionary, params, vectors=current_vectors(session, pool) or None,
                          context=build_context(session, today), reranker=reranker)

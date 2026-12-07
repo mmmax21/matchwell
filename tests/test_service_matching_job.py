@@ -151,3 +151,25 @@ def test_stale_vectors_are_ignored(launch):
         s.flush()
         got = current_vectors(s, pool)
     assert set(got) == {pool[1].user_id, pool[2].user_id}
+
+
+def test_once_open_matching_keeps_running_when_pool_dips_below_minimum(launch):
+    assert run(launch)
+    _end_all(launch, NOW)
+    with session_scope(launch) as s:
+        for u in repo.users_with_status(s, "in_pool")[:5]:
+            u.status = "paused"
+    later = run(launch, TODAY + timedelta(days=31))
+    assert later                                                  # 开闸之后不再按最低人数停
+
+
+def test_pair_with_arranged_match_is_not_matched_again(launch):
+    first = run(launch)
+    with session_scope(launch) as s:
+        for m in repo.all_matches(s):
+            m.status, m.occupies_slot = "arranged", False         # 交换微信之后不占名额，但两人之间仍在进行
+        pairs = {(m.a_id, m.b_id) for m in repo.all_matches(s)}
+    later = run(launch, TODAY + timedelta(days=1))
+    with session_scope(launch) as s:
+        again = {(repo.get_match(s, i).a_id, repo.get_match(s, i).b_id) for i in later}
+    assert first and not (pairs & again)
