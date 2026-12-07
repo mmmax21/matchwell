@@ -1,0 +1,38 @@
+/* 颜色、字号、间距。浅色为主，一个主色（暖珊瑚），一个警示色。其余样式只用这些变量。 */
+:root {
+  --c-bg: #faf8f6;
+  --c-surface: #ffffff;
+  --c-text: #2b2623;
+  --c-text-2: #6f6863;
+  --c-text-3: #9a928c;
+  --c-line: #ece7e2;
+  --c-primary: #e2665a;
+  --c-primary-ink: #ffffff;
+  --c-primary-soft: #fcebe8;
+  --c-danger: #c62f2f;
+  --c-danger-soft: #fbe9e9;
+  --c-weekend: #f4f0fb;
+  --c-bubble-mine: #e2665a;
+  --c-bubble-theirs: #ffffff;
+
+  --fs-xs: 12px;
+  --fs-sm: 14px;
+  --fs-md: 16px;
+  --fs-lg: 19px;
+  --fs-xl: 24px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --radius: 14px;
+  --radius-sm: 8px;
+  --tap: 44px;
+  --max-width: 480px;
+  --tabbar-h: 56px;
+  --shadow: 0 1px 3px rgba(43, 38, 35, 0.08), 0 4px 16px rgba(43, 38, 35, 0.05);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+}
