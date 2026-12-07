@@ -46,19 +46,26 @@ def _state(w, m, pending=None, model=None):
     return DialogueEngine(DICT, DPARAMS, model).start(pending or {}, w, m, AS_OF)
 
 
-def test_summary_falls_back_when_model_leaks():
-    w, m = woman("w1"), man("m1", preferences=[hard("p1", "age", "<=", 30)])
-    stats = {}
-    d = build_display(_state(w, m), w, m, DICT, DPARAMS, ScriptedModel([LEAKY]), AS_OF, stats=stats)
-    assert d.summary.startswith("小王") and "要求" not in d.summary
-    assert check_text(d.summary, m, DICT, AS_OF) == []
-    assert stats == {"summary_attempts": 1, "summary_fallbacks": 1}
-
-
-def test_summary_uses_clean_model_output():
+def test_summary_does_not_call_model():
     w, m = woman("w1"), man("m1")
-    d = build_display(_state(w, m), w, m, DICT, DPARAMS, ScriptedModel(["小王是做产品的，周末喜欢去郊外走走。"]), AS_OF)
-    assert d.summary == "小王是做产品的，周末喜欢去郊外走走。"
+    calls = []
+    model = ScriptedModel(lambda messages: calls.append(messages) or "TA 经营私人马术俱乐部。")
+    state = _state(w, m)
+    stats = {}
+    assert build_display(state, w, m, DICT, DPARAMS, model, AS_OF, stats=stats) == build_display(
+        state, w, m, DICT, DPARAMS, None, AS_OF)
+    assert not calls and not stats
+
+
+def test_direct_write_summary_requires_authorized_model():
+    import pytest
+
+    from matchmaker.dialogue.display import write_summary
+    from matchmaker.llm import FakeChatModel
+
+    w, m = woman("w1"), man("m1")
+    with pytest.raises(ValueError, match="allow_profile_data"):
+        write_summary(_state(w, m), m, DICT, FakeChatModel([]), AS_OF)
 
 
 def test_summary_for_person_with_nothing_sayable_uses_fixed_text():

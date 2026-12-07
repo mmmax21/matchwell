@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import date
 from typing import MutableMapping
@@ -14,17 +13,14 @@ from typing import MutableMapping
 from matchmaker.dialogue.check import check_text, sayable_material
 from matchmaker.dialogue.model import DialogueState, Display
 from matchmaker.dialogue.params import DialogueParams
-from matchmaker.dialogue.phraser import clean_model_text, require_profile_data
+from matchmaker.dialogue.phraser import require_profile_data
 from matchmaker.dialogue.phrases import SUMMARY_EMPTY_TEXT, fact_access, fact_phrase, plain_label
 from matchmaker.dictionary import FieldDictionary, FieldType, Visibility
-from matchmaker.llm import ChatMessage, ChatModel
-from matchmaker.paths import PROMPTS_DIR
+from matchmaker.llm import ChatModel
 from matchmaker.profile import Profile
 
-SUMMARY_PROMPT_PATH = PROMPTS_DIR / "dialogue_summary.md"
 _SUMMARY_SKIP_FIELDS = frozenset({"gender", "birth_year"})      # 固定模板里不说性别，年龄说"x 岁"而不是出生年份
 MAX_MATCH_POINTS = 5
-MAX_SUMMARY_CHARS = 300
 AGE_CLOSE_YEARS = 3
 _SKIP_MATCH_FIELDS = frozenset({"nickname", "gender", "birth_year"})
 _SKIP_MATCH_VALUES = frozenset({("wants_children", "open")})
@@ -96,37 +92,12 @@ def _summary_template(name: str, phrases: list[str], answers: list[str], self_te
     return options
 
 
-def _model_summary(model: ChatModel, name: str, material: list[str], other: Profile,
-                   dictionary: FieldDictionary, as_of: date, approved: frozenset[str],
-                   stats: MutableMapping[str, int]) -> str | None:
-    stats["summary_attempts"] = stats.get("summary_attempts", 0) + 1
-    messages: list[ChatMessage] = [
-        {"role": "system", "content": SUMMARY_PROMPT_PATH.read_text(encoding="utf-8")},
-        {"role": "user", "content": json.dumps({"称呼": name, "素材": material}, ensure_ascii=False)},
-    ]
-    try:
-        text = clean_model_text(model.chat(messages, temperature=0.0))
-    except Exception:              # 模型接入层的任何失败都回退到固定模板
-        text = ""
-    if text and len(text) <= MAX_SUMMARY_CHARS and not check_text(text, other, dictionary, as_of, approved=approved):
-        return text
-    stats["summary_fallbacks"] = stats.get("summary_fallbacks", 0) + 1
-    return None
-
-
 def write_summary(state: DialogueState, other: Profile, dictionary: FieldDictionary, model: ChatModel | None,
                   as_of: date, *, approved: frozenset[str] = frozenset(),
                   stats: MutableMapping[str, int] | None = None) -> str:
-    stats = {} if stats is None else stats
+    require_profile_data(model)
     mat = sayable_material(other, dictionary, as_of, approved=approved)
     answers = list(dict.fromkeys(t.text for t in state.turns if t.speaker == other.user_id and t.kind == "answer"))
-    material = list(dict.fromkeys(mat.lines() + answers))
-    if not material:
-        return SUMMARY_EMPTY_TEXT
-    if model is not None:
-        text = _model_summary(model, mat.name, material, other, dictionary, as_of, approved, stats)
-        if text is not None:
-            return text
     phrases = [p for f, p in mat.phrases.items() if f not in _SUMMARY_SKIP_FIELDS]
     for option in _summary_template(mat.name, phrases, answers, mat.self_text):
         if not check_text(option, other, dictionary, as_of, approved=approved):

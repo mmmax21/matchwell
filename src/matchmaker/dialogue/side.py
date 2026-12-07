@@ -42,9 +42,6 @@ class SideAgent:
     def _ok(self, text: str, approved: frozenset[str] = frozenset()) -> bool:
         return not check_text(text, self.owner, self.dictionary, self.as_of, approved=approved)
 
-    def _phrase(self, base: str, material: list[str], approved: frozenset[str] = frozenset()) -> str:
-        return self.phraser.phrase(base, material, self.owner, self.dictionary, self.as_of, approved=approved)
-
     def _turn(self, kind, item: AgendaItem | None, text: str, refs: list[str] | None = None) -> DTurn:
         return DTurn(speaker=self.user_id, kind=kind, item_id=item.id if item else None, text=text, refs=refs or [])
 
@@ -75,12 +72,12 @@ class SideAgent:
         tmpl = self._template(item.field or "")
         lead = self._public_phrase(tmpl.lead_in) if tmpl.lead_in else None
         if lead is not None and self._ok(f"{lead}，{tmpl.ask}"):
-            base, refs, material = f"{lead}，{tmpl.ask}", [f"fact:{tmpl.lead_in}"], [lead]
+            base, refs = f"{lead}，{tmpl.ask}", [f"fact:{tmpl.lead_in}"]
         elif self._ok(tmpl.ask):
-            base, refs, material = tmpl.ask, [], []
+            base, refs = tmpl.ask, []
         else:
             return None
-        return self._turn("ask", item, self._phrase(base, material), refs)
+        return self._turn("ask", item, base, refs)
 
     # ------------------------------------------------------------ 回答
 
@@ -101,7 +98,7 @@ class SideAgent:
         if acc.state == "public":
             base = f"{self._public_phrase(field, approved)}。"
             if self._ok(base, approved):
-                return self._turn("answer", item, self._phrase(base, [base], approved), [f"fact:{field}"]), None
+                return self._turn("answer", item, base, [f"fact:{field}"]), None
             # 极少见：说法和非公开内容撞上。主人没有拒绝，不能说成"不方便说"；记为 defer 且不问主人，
             # 引擎收尾时把这一项记为"还不确定"
             return self._turn("defer", item, UNSURE_TEXT), None
@@ -136,7 +133,7 @@ class SideAgent:
                 continue
             base = f"{phrase}。"
             if self._ok(base):
-                return self._turn("share", None, self._phrase(base, [phrase]), [ref])
+                return self._turn("share", None, base, [ref])
         self_text = self.owner.texts.self_description.strip()
         if self_text and "text:self" not in already:
             base = f"{self.name}这样介绍自己：{self_text}"

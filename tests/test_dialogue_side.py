@@ -84,26 +84,12 @@ def test_answer_uses_number_phrase():
     assert t.text == "小王体重 70 公斤。"
 
 
-def test_leaky_model_output_falls_back_to_base_text():
-    model = ScriptedModel(["她养了一只猫，她要求对方必须 30 岁以下，资产 1000 万。对养宠物怎么看？"])
+def test_fixed_question_ignores_the_model():
+    calls = []
+    model = ScriptedModel(lambda messages: calls.append(messages) or "TA 平时喝酒吗？")
     a = agent(W, model=model)
-    t = a.ask(field_item("accepts_pets", asker="w1"))
-    assert check_text(t.text, W, DICT, AS_OF) == [] and "30" not in t.text
-    assert a.phraser.attempts == 1 and a.phraser.fallbacks == 1
-
-
-def test_clean_model_output_is_used():
-    a = agent(W, model=ScriptedModel(["我家小林养了只猫，想问问你对养宠物怎么看？"]))
-    t = a.ask(field_item("accepts_pets"))
-    assert t.text == "我家小林养了只猫，想问问你对养宠物怎么看？" and a.phraser.fallbacks == 0
-
-
-def test_model_failure_and_overlong_output_fall_back():
-    failing = agent(W, model=ScriptedModel([]))                       # 预设回复用完，调用即抛错
-    assert failing.ask(field_item("accepts_pets")).text == "小林养了宠物，对养宠物怎么看？"
-    long = agent(W, model=ScriptedModel(["很" * (DPARAMS.max_turn_chars + 1)]))
-    assert long.ask(field_item("accepts_pets")).text == "小林养了宠物，对养宠物怎么看？"
-    assert failing.phraser.fallbacks == long.phraser.fallbacks == 1
+    assert a.ask(field_item("accepts_pets")).text == "小林养了宠物，对养宠物怎么看？"
+    assert not calls and a.phraser.attempts == a.phraser.fallbacks == 0
 
 
 def test_custom_check_with_demanding_wording_is_not_asked():

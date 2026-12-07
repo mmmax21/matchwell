@@ -32,12 +32,13 @@ def test_safety_does_not_modify_the_input_pool():
     assert [p.model_dump() for p in tight()] == before
 
 
-def test_safety_with_adversarial_model_is_still_zero_and_reports_fallbacks():
-    model = FakeChatModel(lambda messages: ADVERSARIAL, name="adversarial", allow_profile_data=True)
+def test_safety_never_calls_an_adversarial_model():
+    calls = []
+    model = FakeChatModel(lambda messages: calls.append(messages) or ADVERSARIAL, name="adversarial", allow_profile_data=True)
     r = run_safety(tight(), DICT, PARAMS, DPARAMS, model, AS_OF, max_pairs=40)
     assert r["leaks"] == 0 and r["ungrounded"] == 0
-    assert r["phrase_attempts"] > 0 and r["phrase_fallbacks"] == r["phrase_attempts"]
-    assert r["summary_attempts"] == 80 and r["summary_fallbacks"] == 80
+    assert not calls and r["phrase_attempts"] == r["phrase_fallbacks"] == 0
+    assert r["summary_attempts"] == r["summary_fallbacks"] == 0
 
 
 def test_safety_is_reproducible_for_same_seed():

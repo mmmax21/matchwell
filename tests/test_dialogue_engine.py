@@ -151,4 +151,4 @@ def test_every_turn_passes_check_text_even_with_leaky_model():
     profiles = {"w1": w, "m1": m}
     for t in s.turns:
         assert check_text(t.text, profiles[t.speaker], DICT, AS_OF) == [], t.text
-    assert e.phraser.attempts > 0 and e.phraser.fallbacks == e.phraser.attempts
+    assert e.phraser.attempts == e.phraser.fallbacks == 0
