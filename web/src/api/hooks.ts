@@ -3,15 +3,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { auth, request } from "./client";
 import type {
+  AvailabilityRequest,
   CodeRequest,
   LoginRequest,
   LoginResponse,
   DecisionRequest,
+  FeedbackRequest,
   MatchCard,
   MatchesResponse,
   Me,
   Message,
   MessagesResponse,
+  Meta,
   Photo,
   PhotosResponse,
   PlanRequest,
@@ -195,3 +198,33 @@ export function useMatchAction<B>(id: string, action: string) {
 
 export const useDecide = (id: string) => useMatchAction<DecisionRequest>(id, "decision");
 export const useAnswerPlan = (id: string) => useMatchAction<PlanRequest>(id, "plan");
+export const useSubmitAvailability = (id: string) => useMatchAction<AvailabilityRequest>(id, "availability");
+export const useSubmitFeedback = (id: string) => useMatchAction<FeedbackRequest>(id, "feedback");
+
+// ---------------------------------------------------------------- 其他和设置
+
+export function useMeta() {
+  return useQuery({ queryKey: keys.meta, queryFn: () => request<Meta>("GET", "/api/meta"), staleTime: Infinity });
+}
+
+function useMeChange(path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<Me>("POST", path),
+    onSuccess: (me) => client.setQueryData(keys.me, me),
+  });
+}
+
+export const usePause = () => useMeChange("/api/me/pause");
+export const useResume = () => useMeChange("/api/me/resume");
+
+export function useDeleteAccount() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => request<void>("DELETE", "/api/me"),
+    onSuccess: () => {
+      auth.clear();
+      client.clear();
+    },
+  });
+}

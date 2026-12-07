@@ -282,3 +282,34 @@
 .mc-wait { color: var(--c-text-2); }
 .mc-wechat { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
 .mc-wechat-id { user-select: all; }
+
+/* 多选、单选的小块 */
+.chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.chip {
+  min-height: var(--tap); min-width: var(--tap); padding: 0 var(--sp-3);
+  border: 1px solid var(--c-line); border-radius: 999px; background: var(--c-surface); color: var(--c-text);
+  font-size: var(--fs-sm);
+}
+.chip-on { background: var(--c-primary); border-color: var(--c-primary); color: var(--c-primary-ink); font-weight: 600; }
+.choice { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.choice-legend { padding: 0; margin-bottom: var(--sp-2); font-weight: 600; }
+.choice-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.field-error { margin: 0; font-size: var(--fs-xs); color: var(--c-danger); }
+
+/* 空闲时间表 */
+.avail-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; table-layout: fixed; }
+.avail-table th { font-weight: normal; font-size: var(--fs-sm); color: var(--c-text-2); }
+.avail-table th[scope="row"] { text-align: left; width: 38%; white-space: nowrap; padding-left: var(--sp-2); }
+.avail-table td { text-align: center; padding: 0 2px; }
+.avail-weekend th[scope="row"], .avail-weekend td { background: var(--c-primary-soft); }
+.avail-weekend th[scope="row"] { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.avail-weekend td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.slot {
+  width: 100%; min-height: var(--tap); border: 1px solid var(--c-line); border-radius: var(--radius-sm);
+  background: var(--c-surface); color: var(--c-primary-ink); font-weight: 700;
+}
+.slot-on { background: var(--c-primary); border-color: var(--c-primary); }
+
+/* 设置 */
+.settings-state { margin: 0; font-size: var(--fs-md); }
+.settings-note { margin: 0; font-size: var(--fs-sm); color: var(--c-text-2); line-height: 1.6; }

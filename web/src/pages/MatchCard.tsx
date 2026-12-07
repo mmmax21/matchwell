@@ -2,7 +2,7 @@
 // 页面上从不出现谁做了什么决定、为什么，也不出现对方的择偶要求。
 
 import { useRef, useState, type UIEvent } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useAnswerPlan, useDecide, useMatchCard } from "../api/hooks";
 import type { MatchCard, Plan } from "../api/types";
@@ -12,7 +12,9 @@ import { Notice } from "../components/Notice";
 import { PageHeader } from "../components/PageHeader";
 import { formatDay, PERIOD_LABELS } from "../lib/time";
 
-const CHANGED = "状态已经更新了";
+export const CHANGED = "状态已经更新了";
+/** 别的页面（填时间、反馈）遇到 409 时带着这个回到卡片页。 */
+export type CardNotice = { notice?: string } | null;
 const errorText = (e: unknown) =>
   e instanceof ApiError ? (e.status === 409 ? CHANGED : e.message) : "出了点问题，稍后再试一下";
 
@@ -203,6 +205,7 @@ export function MatchCardPage() {
   const { id = "" } = useParams();
   const card = useMatchCard(id);
   const reload = () => void card.refetch();
+  const carried = (useLocation().state as CardNotice)?.notice;
 
   if (card.isPending) {
     return <><PageHeader title="配对" back="/matches" /><div className="page page-loading">加载中…</div></>;
@@ -231,6 +234,7 @@ export function MatchCardPage() {
           <h2 className="mc-name">{c.other.nickname}</h2>
           {c.status === "deciding" && c.deadline && <Countdown deadline={c.deadline} onExpire={reload} />}
         </div>
+        {carried && <Notice kind="info">{carried}</Notice>}
         {ended ? (
           <p className="home-card-text mc-result">{c.result_text ?? "这次没有匹配成功"}</p>
         ) : (
