@@ -55,7 +55,7 @@ class Invalid(ValueError):
 
 
 class MatchService:
-    def __init__(self, deps: Deps, photos: PhotoStore):
+    def __init__(self, deps: Deps, photos: PhotoStore | None = None):
         self.deps = deps
         self.photos = photos
         self.params = deps.params
@@ -222,28 +222,37 @@ class MatchService:
 
     # ---------------------------------------------------------------- 到期
 
+    DUE_STATUSES = ("deciding", "scheduling", "plan_proposed", "arranged", "awaiting_feedback")
+
     def process_due(self, session: Session, now: datetime) -> int:
         """处理所有到期的超时事件（决定、空闲时间、确认方案、见面日、反馈）。返回处理了几个事件。"""
         count = 0
-        statuses = ("deciding", "scheduling", "plan_proposed", "arranged", "awaiting_feedback")
         touched: set[str] = set()
-        for mid in [m.id for m in repo.matches_with_status(session, *statuses)]:
-            for _ in range(6):
-                m = repo.get_match(session, mid)
-                if m.status == "ended":
-                    break
-                events = due(record_of(m), now, self.params)
-                if not events:
-                    break
-                try:
-                    transition(session, self.deps, m, events[0], now)
-                except repo.StaleMatch:
-                    continue
-                count += 1
-                touched.update((m.a_id, m.b_id))
+        for mid in [m.id for m in repo.matches_with_status(session, *self.DUE_STATUSES)]:
+            n, users = self.process_due_one(session, mid, now)
+            count += n
+            touched |= users
         for uid in sorted(touched):
             self.refresh_queue(session, uid, now)
         return count
+
+    def process_due_one(self, session: Session, match_id: str, now: datetime) -> tuple[int, set[str]]:
+        """一个配对：反复处理第一个到期事件，直到没有。返回 (处理的事件数, 涉及的用户)。"""
+        count = 0
+        for _ in range(6):
+            m = repo.get_match(session, match_id)
+            if m is None or m.status == "ended":
+                break
+            events = due(record_of(m), now, self.params)
+            if not events:
+                break
+            try:
+                transition(session, self.deps, m, events[0], now)
+            except repo.StaleMatch:
+                continue
+            count += 1
+        m = repo.get_match(session, match_id)
+        return count, ({m.a_id, m.b_id} if count and m is not None else set())
 
     # ---------------------------------------------------------------- 账号
 

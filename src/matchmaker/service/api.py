@@ -490,3 +490,12 @@ def create_app(settings: Settings, *, clock: Clock | None = None, models: Models
 
     app.include_router(protected)
     return app
+
+
+def __getattr__(name: str):
+    """`uvicorn matchmaker.service.api:app`：第一次取 app 时按环境变量建应用（导入本模块本身不连数据库）。"""
+    if name == "app":
+        global app
+        app = create_app(Settings.from_env())
+        return app
+    raise AttributeError(name)
