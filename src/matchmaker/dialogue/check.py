@@ -86,14 +86,18 @@ def _cn_value(s: str) -> float:
 
 def _cn_values(s: str) -> set[float]:
     """中文数字可能代表的值。带单位、又有两个相连数字的是约数（三十五六、两三千、三四十），取两头的值。"""
-    has_unit = any(ch in _CN_UNITS or ch in _CN_BIG for ch in s)
-    pairs = [i for i in range(len(s) - 1)
-             if s[i] in _CN_DIGITS and s[i + 1] in _CN_DIGITS and _CN_DIGITS[s[i]] and _CN_DIGITS[s[i + 1]]]
-    if has_unit and pairs:
-        i = pairs[0]
-        return _cn_values(s[:i] + s[i] + s[i + 2:]) | _cn_values(s[:i] + s[i + 1] + s[i + 2:])
-    value = _cn_value(s)
-    return {value, value / 10_000} if value >= 10_000 else {value}
+    if len(s) > 24:
+        return set()
+    pair = re.search(r"[一二两三四五六七八九]{2}", s)
+    if pair and any(ch in _CN_UNITS or ch in _CN_BIG for ch in s):
+        # Support one adjacent pair, such as 三十五六. A second pair is ambiguous.
+        i, j = pair.span()
+        if (j < len(s) and s[j] in _CN_DIGITS) or re.search(r"[一二两三四五六七八九]{2}", s[j:]):
+            return set()
+        values = {_cn_value(s[:i] + digit + s[j:]) for digit in pair.group()}
+    else:
+        values = {_cn_value(s)}
+    return values | {v / 10_000 for v in values if v >= 10_000}
 
 
 def _normalize(text: str) -> str:
@@ -110,6 +114,9 @@ def _number_spans(s: str) -> list[tuple[int, int, str, frozenset[float]]]:
     out: list[tuple[int, int, str, frozenset[float]]] = []
     for m in _TOKEN.finditer(s):
         values: set[float]
+        if m.end() - m.start() > 40 and len(m.group(0).strip()) > 40:
+            out.append((m.start(), m.end(), m.group(0).strip(), frozenset()))
+            continue
         if m.group("m1") is not None:                   # 身高：1米78 → 178 厘米，也可能写成 1.78
             m2 = m.group("m2")
             rest = float(m2) if m2.isdigit() else _cn_value(m2)
@@ -118,6 +125,9 @@ def _number_spans(s: str) -> list[tuple[int, int, str, frozenset[float]]]:
         elif m.group("ar") is not None:
             raw = float(m.group("ar").replace(",", ""))
             units = re.findall(r"kw|k|w|[十百千万亿]", m.group("units"))
+            if len(units) > 24:
+                out.append((m.start(), m.end(), m.group(0).strip(), frozenset()))
+                continue
             mult = 1
             for u in units:
                 mult *= _ARABIC_UNITS[u]

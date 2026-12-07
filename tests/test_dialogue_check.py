@@ -190,3 +190,12 @@ def test_private_number_equal_to_a_public_number_is_caught_by_its_context():
                                   "她非要本科以上", "她的门槛是本科", "前提是不抽烟", "学历是必需的", "她只接受本科"])
 def test_requirement_wording_synonyms(text):
     assert "requirement_wording" in {v.kind for v in check_text(text, W, DICT, AS_OF)}
+
+
+def test_ambiguous_chinese_digits_are_bounded():
+    from time import perf_counter
+
+    started = perf_counter()
+    for value in ("二" * 199 + "十", "三四千" * 60, "2" + "亿" * 199):
+        numbers_in(value)
+    assert perf_counter() - started < 0.05
