@@ -2,7 +2,17 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { auth, request } from "./client";
-import type { CodeRequest, LoginRequest, LoginResponse, Me, Message, MessagesResponse } from "./types";
+import type {
+  CodeRequest,
+  LoginRequest,
+  LoginResponse,
+  Me,
+  Message,
+  MessagesResponse,
+  Photo,
+  PhotosResponse,
+  ProfileView,
+} from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -93,6 +103,50 @@ export function useSendMessage() {
     onSuccess: (r) => {
       client.setQueryData<Message[]>(keys.chat, (old) => mergeMessages(old, r.messages));
       void client.invalidateQueries({ queryKey: keys.me });   // 待办可能变了
+    },
+  });
+}
+
+// ---------------------------------------------------------------- 档案和照片
+
+export const MAX_PHOTOS = 3;
+export const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+export const PHOTO_TYPES = ["image/jpeg", "image/png"];
+
+export function useProfile() {
+  return useQuery({ queryKey: keys.profile, queryFn: () => request<ProfileView>("GET", "/api/profile") });
+}
+
+export function usePhotos() {
+  return useQuery({
+    queryKey: keys.photos,
+    queryFn: () => request<PhotosResponse>("GET", "/api/photos").then((r) => r.photos),
+    staleTime: 5 * 60_000,      // 链接有有效期，不必频繁刷新
+  });
+}
+
+export function useUploadPhoto() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return request<Photo>("POST", "/api/photos", form);
+    },
+    onSuccess: (p) => {
+      client.setQueryData<Photo[]>(keys.photos, (old) => [...(old ?? []), p]);
+      void client.invalidateQueries({ queryKey: keys.me });
+    },
+  });
+}
+
+export function useDeletePhoto() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => request<void>("DELETE", `/api/photos/${encodeURIComponent(id)}`),
+    onSuccess: (_r, id) => {
+      client.setQueryData<Photo[]>(keys.photos, (old) => (old ?? []).filter((p) => p.id !== id));
+      void client.invalidateQueries({ queryKey: keys.me });
     },
   });
 }
