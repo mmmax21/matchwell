@@ -222,3 +222,63 @@
   width: 100%; max-width: var(--max-width); padding: var(--sp-2) var(--sp-4);
   background: color-mix(in srgb, var(--c-bg) 92%, transparent);
 }
+
+/* 倒计时 */
+.countdown { font-size: var(--fs-sm); color: var(--c-primary); white-space: nowrap; }
+.countdown-over { color: var(--c-text-3); }
+
+/* 配对列表 */
+.mlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.mrow {
+  display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name arrow" "status arrow";
+  align-items: center; column-gap: var(--sp-2); min-height: 64px; padding: var(--sp-3) var(--sp-4);
+  background: var(--c-surface); border-radius: var(--radius); box-shadow: var(--shadow);
+  text-decoration: none; color: var(--c-text);
+}
+.mrow-mine { border-left: 4px solid var(--c-primary); }
+.mrow-mine .mrow-status { color: var(--c-primary); font-weight: 600; }
+.mrow-ended { opacity: 0.7; }
+.mrow-name { grid-area: name; font-weight: 600; }
+.mrow-status { grid-area: status; font-size: var(--fs-sm); color: var(--c-text-2); }
+.mrow-arrow { grid-area: arrow; color: var(--c-text-3); font-size: 22px; }
+
+/* 配对卡片 */
+.mc { padding-bottom: 160px; }
+.mc-photos { position: relative; }
+.mc-photo-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.mc-photo-track::-webkit-scrollbar { display: none; }
+.mc-photo { flex: 0 0 100%; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; scroll-snap-align: center; display: block; }
+.mc-dots { position: absolute; bottom: var(--sp-2); left: 0; right: 0; display: flex; justify-content: center; gap: 6px; }
+.mc-dot { width: 6px; height: 6px; border-radius: 50%; background: rgb(255 255 255 / 0.55); }
+.mc-dot-on { background: #fff; }
+.mc-name-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.mc-name { margin: 0; font-size: var(--fs-xl); }
+.mc-summary { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.mc-points { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--sp-1); line-height: 1.5; }
+.mc-transcript-toggle {
+  display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: var(--tap);
+  background: none; border: none; padding: 0; font-size: var(--fs-md); font-weight: 600; color: var(--c-text);
+}
+.mc-transcript { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.mc-turn { display: flex; flex-direction: column; max-width: 85%; gap: 2px; }
+.mc-turn-mine { align-self: flex-end; align-items: flex-end; }
+.mc-turn-theirs { align-self: flex-start; align-items: flex-start; }
+.mc-turn-who { font-size: var(--fs-xs); color: var(--c-text-3); }
+.mc-turn-text {
+  margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: 14px; line-height: 1.5; overflow-wrap: anywhere;
+  background: var(--c-bg); border: 1px solid var(--c-line);
+}
+.mc-turn-mine .mc-turn-text { background: var(--c-primary-soft); border-color: transparent; }
+.mc-actions {
+  position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); z-index: 6;
+  width: 100%; max-width: var(--max-width);
+  padding: var(--sp-3) var(--sp-4) calc(var(--sp-3) + env(safe-area-inset-bottom));
+  background: var(--c-surface); border-top: 1px solid var(--c-line);
+  display: flex; flex-direction: column; gap: var(--sp-2);
+}
+.mc-actions:empty { display: none; }
+.mc-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+.mc-wait, .mc-plan { margin: 0; line-height: 1.5; }
+.mc-wait { color: var(--c-text-2); }
+.mc-wechat { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.mc-wechat-id { user-select: all; }

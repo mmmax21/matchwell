@@ -220,7 +220,7 @@ export function addUser(id: string, phone: string, token?: string): MockUser {
   return user;
 }
 
-function addMatch(card: MatchCard, extra: Partial<MockMatch> = {}): MockMatch {
+export function addMatch(card: MatchCard, extra: Partial<MockMatch> = {}): MockMatch {
   const m: MockMatch = {
     card,
     createdAt: nowMs() - db.matches.size * 1000,

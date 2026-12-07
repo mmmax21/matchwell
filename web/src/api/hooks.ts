@@ -6,12 +6,17 @@ import type {
   CodeRequest,
   LoginRequest,
   LoginResponse,
+  DecisionRequest,
+  MatchCard,
+  MatchesResponse,
   Me,
   Message,
   MessagesResponse,
   Photo,
   PhotosResponse,
+  PlanRequest,
   ProfileView,
+  StatusResponse,
 } from "./types";
 
 export const keys = {
@@ -150,3 +155,43 @@ export function useDeletePhoto() {
     },
   });
 }
+
+// ---------------------------------------------------------------- 配对
+
+export function useMatches() {
+  return useQuery({
+    queryKey: keys.matches,
+    queryFn: () => request<MatchesResponse>("GET", "/api/matches").then((r) => r.matches),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMatchCard(id: string) {
+  return useQuery({
+    queryKey: keys.match(id),
+    queryFn: () => request<MatchCard>("GET", `/api/matches/${encodeURIComponent(id)}`),
+    refetchInterval: 60_000,
+  });
+}
+
+/**
+ * 配对上的一个操作（决定、确认方案、填时间、反馈）。成功后先把卡片换成返回的新状态，
+ * 再重新取卡片、列表和 /api/me；出错（包括 409）时也重新取卡片，让页面显示最新状态。
+ */
+export function useMatchAction<B>(id: string, action: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: B) => request<StatusResponse>("POST", `/api/matches/${encodeURIComponent(id)}/${action}`, body),
+    onSuccess: (r) => {
+      client.setQueryData<MatchCard>(keys.match(id), (old) => (old ? { ...old, status: r.status } : old));
+    },
+    onSettled: (_r, err) => {
+      void client.invalidateQueries({ queryKey: keys.match(id) });
+      void client.invalidateQueries({ queryKey: keys.matches });
+      if (!err) void client.invalidateQueries({ queryKey: keys.me });
+    },
+  });
+}
+
+export const useDecide = (id: string) => useMatchAction<DecisionRequest>(id, "decision");
+export const useAnswerPlan = (id: string) => useMatchAction<PlanRequest>(id, "plan");
