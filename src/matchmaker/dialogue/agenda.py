@@ -31,6 +31,6 @@ def build_agenda(pending: Mapping[str, Sequence[str]], a: Profile, b: Profile,
         for check in people[asker].custom_checks:
             if check.confirmed:
                 raw.append({"kind": "custom_check", "asker": asker, "answerer": other[asker],
-                            "check_id": check.id})
+                            "check_id": check.id, "status": "skipped"})
 
     return [AgendaItem(id=f"i{n}", **item) for n, item in enumerate(raw, start=1)]

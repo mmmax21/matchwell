@@ -71,32 +71,17 @@ def test_summary_for_person_with_nothing_sayable_uses_fixed_text():
     assert check_display(_state(w, m), w, m, [d], DICT, AS_OF) == []
 
 
-def test_uncertain_lists_declined_expired_skipped_and_custom_answers():
-    e = DialogueEngine(DICT, DPARAMS)
-    w = woman("w1", custom_checks=[check("c1", "他介意另一半经常出差吗？"), check("c2", "必须接受我养猫"),
-                                   check("c3", "他平时做饭吗？")])
-    m = man("m1", facts={"income_wan": fact(status="declined")})
-    s = e.start({"m1": ["income_wan", "has_car", "accepts_pets"]}, w, m, AS_OF)
-    qs = {q.item_id: q for q in s.owner_questions}
-    items = {(i.field or i.check_id): i for i in s.agenda}
-    m2 = man("m1", facts={"income_wan": fact(status="declined")},
-             extra_facts=[extra("出差", "不介意，我也常出差")])
-    s2 = e.resume(s, w, m2, {
-        qs[items["has_car"].id].id: OwnerAnswer(status="expired"),
-        qs[items["accepts_pets"].id].id: OwnerAnswer(status="declined"),
-        qs[items["c1"].id].id: OwnerAnswer(status="answered", extra_topic="出差"),
-        qs[items["c3"].id].id: OwnerAnswer(status="expired"),
-    }, AS_OF)
-    d = build_display(s2, w, m2, DICT, DPARAMS, None, AS_OF)
-    text = "\n".join(d.uncertain)
-    assert "TA 暂时不想说收入" in text and "还没问到 TA 的出行的情况" in text
-    assert "TA 暂时不想说对养宠物的看法" in text
-    assert "关于你问的「他介意另一半经常出差吗？」，TA 的回答是：不介意，我也常出差" in text
-    assert "你关心的一个问题这次没来得及问" in text and "「他平时做饭吗？」，还没有得到回答" in text
-    assert "必须" not in text and "你的要求" not in text
-    d_m = build_display(s2, m2, w, DICT, DPARAMS, None, AS_OF)
-    assert d_m.uncertain == []                                          # 男方没有问任何事
-    assert check_display(s2, w, m2, [d, d_m], DICT, AS_OF) == []
+def test_custom_questions_are_only_visible_to_their_owner():
+    original = "必须接受我养猫"
+    w = woman("w1", custom_checks=[check("c1", original)])
+    m = man("m1")
+    s = _state(w, m)
+    mine = build_display(s, w, m, DICT, DPARAMS, None, AS_OF)
+    theirs = build_display(s, m, w, DICT, DPARAMS, None, AS_OF)
+    assert mine.uncertain == [f"你关心的「{original}」这次没有在对话里问，可以见面时聊。"]
+    assert original not in theirs.model_dump_json() and theirs.uncertain == []
+    assert original not in s.model_dump_json()
+    assert check_display(s, w, m, [mine, theirs], DICT, AS_OF) == []
 
 
 def test_display_for_a_and_b_differ_and_describe_the_other_person():

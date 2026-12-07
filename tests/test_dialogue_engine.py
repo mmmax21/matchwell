@@ -109,17 +109,14 @@ def test_no_agenda_and_nothing_to_share_finishes_with_only_closing_turns():
     assert [t.kind for t in s.turns] == ["close", "close"] and s.status == "finished"
 
 
-def test_custom_check_flow():
-    e = engine()
-    w = woman("w1", custom_checks=[check("c1", "他介意另一半经常出差吗？"), check("c2", "必须接受我养猫")])
+def test_custom_check_original_stays_out_of_the_conversation():
+    e = engine(max_turns_per_side=1)
+    original = "TA 能接受我正在接受罕见的免疫治疗吗？"
+    w = woman("w1", custom_checks=[check("c1", original), check("c2", "必须接受我养猫")])
     s = e.start({}, w, man("m1"), AS_OF)
-    by_check = {i.check_id: i for i in s.agenda}
-    assert by_check["c2"].status == "skipped"
-    q = s.owner_questions[0]
-    assert q.kind == "custom" and q.text == "他介意另一半经常出差吗？"
-    m2 = man("m1", extra_facts=[extra("对出差的看法", "不介意，各自忙事业挺好")])
-    s2 = e.resume(s, w, m2, {q.id: OwnerAnswer(status="answered", extra_topic="对出差的看法")}, AS_OF)
-    assert s2.status == "finished" and {i.check_id: i.status for i in s2.agenda}["c1"] == "answered"
+    assert all(i.status == "skipped" for i in s.agenda)
+    assert s.owner_questions == []
+    assert all(t.kind != "ask" and original not in t.text for t in s.turns)
 
 
 def test_each_side_agent_receives_only_its_own_profile(monkeypatch):

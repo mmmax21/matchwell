@@ -146,10 +146,13 @@ def _about(topic: str) -> str:
     return topic if topic.startswith("对") else f"的{topic}"
 
 
+def custom_reminder(question: str) -> str:
+    return f"你关心的「{question}」这次没有在对话里问，可以见面时聊。"
+
+
 def uncertain_lines(state: DialogueState, viewer: Profile, other: Profile, params: DialogueParams,
                     dictionary: FieldDictionary) -> list[str]:
-    asked = {t.item_id: t.text for t in state.turns if t.kind == "ask"}
-    answered_refs = {t.item_id: t.refs for t in state.turns if t.kind == "answer"}
+    custom_checks = {c.id: c.question for c in viewer.custom_checks if c.confirmed}
     lines: list[str] = []
     for item in state.agenda:
         if item.kind == "field" and item.answerer == other.user_id:
@@ -159,19 +162,9 @@ def uncertain_lines(state: DialogueState, viewer: Profile, other: Profile, param
             elif item.status == "declined":
                 lines.append(f"TA 暂时不想说{topic}")
         elif item.kind == "custom_check" and item.asker == viewer.user_id:
-            question = asked.get(item.id, "")
-            if item.status == "answered":
-                topics = [r.removeprefix("extra:") for r in answered_refs.get(item.id, []) if r.startswith("extra:")]
-                answer = next((e.answer.strip() for e in other.extra_facts if topics and e.topic == topics[0]
-                               and e.confirmed and e.visibility is Visibility.SAYABLE), "")
-                if answer:
-                    lines.append(f"关于你问的「{question}」，TA 的回答是：{answer}")
-            elif item.status == "skipped":
-                lines.append("你关心的一个问题这次没来得及问，见面时可以自己了解")
-            elif item.status == "declined":
-                lines.append(f"你问的「{question}」，TA 暂时不想回答")
-            elif item.status == "uncertain":
-                lines.append(f"你问的「{question}」，还没有得到回答")
+            question = custom_checks.get(item.check_id) if item.check_id else None
+            if question:
+                lines.append(custom_reminder(question))
     return lines
 
 

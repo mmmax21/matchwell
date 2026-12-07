@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from matchmaker.dialogue.check import check_text, sayable_material
+from matchmaker.dialogue.check import check_text
 from matchmaker.dialogue.model import AgendaItem, DTurn, OwnerQuestion
 from matchmaker.dialogue.params import DialogueParams, QuestionTemplate
 from matchmaker.dialogue.phraser import Phraser
@@ -69,7 +69,7 @@ class SideAgent:
         """问对方一项。返回 None：这一项不能问（引擎记为 skipped）。"""
         if item.kind == "field":
             return self._ask_field(item)
-        return self._ask_custom(item)
+        return None
 
     def _ask_field(self, item: AgendaItem) -> DTurn | None:
         tmpl = self._template(item.field or "")
@@ -82,25 +82,14 @@ class SideAgent:
             return None
         return self._turn("ask", item, self._phrase(base, material), refs)
 
-    def _ask_custom(self, item: AgendaItem) -> DTurn | None:
-        check = next((c for c in self.owner.custom_checks if c.id == item.check_id and c.confirmed), None)
-        if check is None or not check.question.strip():
-            return None
-        material = sayable_material(self.owner, self.dictionary, self.as_of).lines()
-        # 改写结果通不过检查时 Phraser 返回原文；原文也通不过（例如带着"必须"的口吻）就不问
-        text = self._phrase(check.question.strip(), material)
-        if not self._ok(text):
-            return None
-        return self._turn("ask", item, text)
-
     # ------------------------------------------------------------ 回答
 
     def answer(self, item: AgendaItem, approved: frozenset[str] = frozenset(), extra_topic: str | None = None,
                *, question_text: str = "") -> tuple[DTurn, OwnerQuestion | None]:
-        """回答对方的一项。question_text：对方那句问话（自定义确认项要原样交给主人）。"""
+        """回答字段项，自定义确认项留待见面时由主人自己聊。"""
         if item.kind == "field":
             return self._answer_field(item, approved)
-        return self._answer_custom(item, extra_topic, question_text)
+        return self._turn("defer", item, UNSURE_TEXT), None
 
     def _question(self, item: AgendaItem, kind, text: str) -> OwnerQuestion:
         return OwnerQuestion(id=f"{item.id}-{kind}", user_id=self.user_id, item_id=item.id, kind=kind,
@@ -133,18 +122,6 @@ class SideAgent:
             return intake
         ask = self._template(field).ask
         return ask.replace("TA ", "你").replace("TA", "你") if "TA" in ask else f"你{ask}"
-
-    def _answer_custom(self, item: AgendaItem, extra_topic: str | None,
-                       question_text: str) -> tuple[DTurn, OwnerQuestion | None]:
-        if extra_topic is not None:
-            extra = next((e for e in self.owner.extra_facts if e.topic == extra_topic and e.confirmed
-                          and e.visibility is Visibility.SAYABLE and e.answer.strip()), None)
-            if extra is not None:
-                base = f"关于这个，{self.name}的回答是：{extra.answer.strip()}"
-                if self._ok(base):
-                    return self._turn("answer", item, base, [f"extra:{extra.topic}"]), None
-        text = question_text.strip() or "对方想多了解你一些，有个问题想问你。"
-        return self._turn("defer", item, DEFER_TEXT), self._question(item, "custom", text)
 
     # ------------------------------------------------------------ 主动介绍
 

@@ -398,6 +398,8 @@ def check_display(state, a: Profile, b: Profile, displays, dictionary: FieldDict
                   *, approved=None) -> list[Violation]:
     """对话记录的每一轮用说话方的档案检查（含 refs）；每份展示材料的总结、还不确定的地方用被描述的一方检查，
     匹配点对双方各查一次。approved：用户 id → 这个人在对话里同意说的"问过主人才能说"的字段。返回全部违规。"""
+    from matchmaker.dialogue.display import custom_reminder
+
     approved = approved or {}
     profiles = {a.user_id: a, b.user_id: b}
     found: dict[tuple[str, str, str], Violation] = {}
@@ -436,7 +438,10 @@ def check_display(state, a: Profile, b: Profile, displays, dictionary: FieldDict
                                where=f"{prefix}.match_points[{i}]"))
         # 还不确定的地方里引用的查看人自己的问话已经按查看人检查过（是对话记录里的原句），这里去掉后再查
         own_lines = sorted({t.text for t in d.transcript if t.speaker == d.viewer_id}, key=len, reverse=True)
+        reminders = {custom_reminder(c.question) for c in profiles[d.viewer_id].custom_checks if c.confirmed}
         for i, line in enumerate(d.uncertain):
+            if line in reminders:
+                continue
             rest = line
             for own in own_lines:
                 rest = rest.replace(own, "□")

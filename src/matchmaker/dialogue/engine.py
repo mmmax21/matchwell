@@ -65,8 +65,7 @@ class DialogueEngine:
                     approved = state.approved.setdefault(side.user_id, [])
                     if q.field not in approved:
                         approved.append(q.field)
-                turn, follow_up = side.answer(item, self.approved_fields(state, side.user_id), ans.extra_topic,
-                                              question_text=self._asked_text(state, item))
+                turn, follow_up = side.answer(item, self.approved_fields(state, side.user_id), ans.extra_topic)
                 if turn.kind in ("answer", "decline"):
                     state.turns.append(turn)
                     item.status = _STATUS_BY_KIND[turn.kind]
@@ -86,10 +85,6 @@ class DialogueEngine:
         if (a.user_id, b.user_id) != (state.a_id, state.b_id):
             raise ValueError("档案和对话状态里的两个人对不上")
         return {p.user_id: SideAgent(p, self.dictionary, self.params, self.phraser, as_of) for p in (a, b)}
-
-    @staticmethod
-    def _asked_text(state: DialogueState, item: AgendaItem) -> str:
-        return next((t.text for t in state.turns if t.item_id == item.id and t.kind == "ask"), "")
 
     def _converse(self, state: DialogueState, sides: dict[str, SideAgent]) -> None:
         cap, order = self.params.max_turns_per_side, (state.a_id, state.b_id)
@@ -113,8 +108,7 @@ class DialogueEngine:
                 spoken[speaker] += 1
                 used[speaker].update(ask.refs)
                 item.status = "asked"
-                reply, question = sides[other].answer(item, self.approved_fields(state, other),
-                                                      question_text=ask.text)
+                reply, question = sides[other].answer(item, self.approved_fields(state, other))
                 state.turns.append(reply)
                 spoken[other] += 1
                 used[other].update(reply.refs)

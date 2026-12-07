@@ -65,10 +65,10 @@ def test_cli_enforce_exit_code(tmp_path, monkeypatch, capsys):
 def test_safety_exercises_permission_custom_and_fact_paths():
     r = run_safety(tight(), DICT, PARAMS, DPARAMS, None, AS_OF, max_pairs=40)
     kinds = r["question_kinds"]
-    assert set(kinds) == {"fact", "permission", "custom"} and all(kinds[k] > 0 for k in kinds)
+    assert kinds["fact"] > 0 and kinds["permission"] > 0 and kinds["custom"] == 0
     assert sum(kinds.values()) == r["owner_questions"]
-    # 征得同意之后说出来的事实，以及自定义确认项的回答，都真的出现在对话里
-    assert r["item_outcomes"]["field_answered"] > 0 and r["item_outcomes"]["custom_check_answered"] > 0
+    # 征得同意之后说出来的事实，确实出现在对话里，自定义确认项留给本人
+    assert r["item_outcomes"]["field_answered"] > 0 and r["item_outcomes"]["custom_check_skipped"] > 0
     assert r["leaks"] == 0 and r["ungrounded"] == 0
 
 

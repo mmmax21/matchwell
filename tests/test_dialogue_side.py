@@ -112,11 +112,12 @@ def test_custom_check_with_demanding_wording_is_not_asked():
     assert agent(woman("w1", custom_checks=[check("c1", "必须不介意我经常出差")])).ask(check_item("c1")) is None
 
 
-def test_custom_check_is_rewritten_or_asked_verbatim():
+def test_custom_check_is_not_asked_or_sent_to_model():
     w = woman("w1", custom_checks=[check("c1", "他介意另一半经常出差吗？")])
-    assert agent(w).ask(check_item("c1")).text == "他介意另一半经常出差吗？"
-    rewritten = agent(w, model=ScriptedModel(["小林工作上常常要出差，你怎么看另一半经常出差这件事？"])).ask(check_item("c1"))
-    assert rewritten.text.startswith("小林工作上常常要出差")
+    calls = []
+    a = agent(w, model=ScriptedModel(lambda messages: calls.append(messages) or "改写"))
+    assert a.ask(check_item("c1")) is None
+    assert not calls
 
 
 def test_unconfirmed_or_missing_custom_check_is_not_asked():
@@ -124,15 +125,10 @@ def test_unconfirmed_or_missing_custom_check_is_not_asked():
     assert agent(w).ask(check_item("c1")) is None and agent(w).ask(check_item("c9")) is None
 
 
-def test_custom_check_answer_always_defers_without_topic_and_answers_with_topic():
-    m = man("m1", extra_facts=[extra("出差", "不介意，我自己也经常出差"), extra("私事", "不想公开", visibility="match_only")])
-    a = agent(m)
-    turn, q = a.answer(check_item("c1"), question_text="小林常出差，你介意吗？")
-    assert turn.kind == "defer" and q.kind == "custom" and q.text == "小林常出差，你介意吗？" and q.user_id == "m1"
-    turn, q = a.answer(check_item("c1"), extra_topic="出差")
-    assert turn.kind == "answer" and q is None and turn.refs == ["extra:出差"] and "不介意" in turn.text
-    turn, q = a.answer(check_item("c1"), extra_topic="私事")
-    assert turn.kind == "defer" and q.kind == "custom"
+def test_custom_check_never_creates_an_owner_question():
+    a = agent(man("m1", extra_facts=[extra("出差", "不介意")]))
+    _, question = a.answer(check_item("c1"), extra_topic="出差", question_text="小林常出差，你介意吗？")
+    assert question is None
 
 
 def test_share_walks_share_fields_then_self_description_then_none():
