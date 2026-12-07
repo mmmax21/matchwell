@@ -199,3 +199,28 @@ def test_ambiguous_chinese_digits_are_bounded():
     for value in ("二" * 199 + "十", "三四千" * 60, "2" + "亿" * 199):
         numbers_in(value)
     assert perf_counter() - started < 0.05
+
+
+def test_normalized_private_facts_and_sensitive_wording():
+    w = woman("w1", facts={"income_wan": fact(1, visibility="match_only"),
+                         "occupation": fact("天文馆", visibility="match_only"),
+                         "marital_status": fact("divorced", visibility="match_only")})
+    for text in ("她年收入一萬。", "她在天\u200b文 館上班。", "她已經離異。"):
+        assert "match_only_leak" in {v.kind for v in check_text(text, w, DICT, AS_OF)}
+    assert "requirement_wording" in {v.kind for v in check_text("必\u200b須同意。", w, DICT, AS_OF)}
+
+
+def test_currency_and_measurements_do_not_borrow_unrelated_public_numbers():
+    w = woman("w1", facts={"birth_year": 1996, "income_wan": fact(30, visibility="match_only")},
+              texts={"self_description": "我平时坐3路公交。"})
+    for text in ("TA 年收入，３０Ｗ。", "TA 每年到手，30万。"):
+        assert "match_only_leak" in {v.kind for v in check_text(text, w, DICT, AS_OF)}
+    for text in ("TA 年收入30k。", "TA 身高30cm。", "TA 体重30kg。"):
+        assert "ungrounded" in {v.kind for v in check_text(text, w, DICT, AS_OF)}
+    assert check_text("她今年30岁，收入暂时不聊。", w, DICT, AS_OF) == []
+    currency = woman("w1", facts={"income_wan": fact(3)})
+    assert check_text("TA 年收入30k。", currency, DICT, AS_OF) == []
+
+
+def test_range_collision_with_public_age_uses_normalized_wording():
+    assert "preference_number" in {v.kind for v in check_text("年齡頂多三十歲。", W30, DICT, AS_OF)}

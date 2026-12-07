@@ -100,8 +100,25 @@ def _cn_values(s: str) -> set[float]:
     return values | {v / 10_000 for v in values if v >= 10_000}
 
 
+_TRADITIONAL = str.maketrans({
+    "萬": "万", "億": "亿", "兩": "两", "歲": "岁", "須": "须", "離": "离", "經": "经",
+    "異": "异", "館": "馆", "齡": "龄", "頂": "顶", "資": "资", "產": "产", "體": "体",
+    "釐": "厘", "稱": "称", "錢": "钱", "賺": "赚", "掙": "挣", "輛": "辆", "車": "车",
+    "慮": "虑", "條": "条", "門": "门", "檻": "槛", "無": "无", "臺": "台",
+})
+
+
+def _canonical(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", text).translate(_TRADITIONAL)
+                   if unicodedata.category(ch) != "Cf")
+
+
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", _canonical(text))
+
+
 def _normalize(text: str) -> str:
-    s = unicodedata.normalize("NFKC", text).lower()
+    s = _canonical(text).lower()
     for ch, rep in _CN_TENS.items():
         s = s.replace(ch, rep)
     for idiom in _IDIOMS:
@@ -250,6 +267,7 @@ IDEAL_SOURCE = "我想找什么样的人"
 class _Private:
     numbers: frozenset[float]
     strings: tuple[tuple[str, str], ...]          # (说法, 来自哪里)
+    text_numbers: frozenset[float]
     numeric_facts: tuple[tuple[str, float], ...] = ()     # (字段, 值)：不能说的数值事实
 
 
@@ -260,30 +278,42 @@ _NUMBER_CONTEXT = {
     "birth_year": ("出生", "年生", "生于"),
     "height_cm": ("身高", "个子", "厘米", "公分", "cm", "米"),
     "weight_kg": ("体重", "公斤", "kg", "斤"),
-    "income_wan": ("收入", "年薪", "月薪", "工资", "薪水", "薪资", "挣", "赚"),
+    "income_wan": ("收入", "年薪", "月薪", "工资", "薪水", "薪资", "挣", "赚", "每年到手", "每月到手"),
     "assets_wan": ("资产", "存款", "身家", "积蓄", "存了"),
 }
 # 数字前后出现这些说法时是一个范围（30 岁以下、不超过 30、25-30），范围里的偏好数值即使碰巧能说也不行
 _RANGE_AFTER = re.compile(r"\s*(?:周岁|岁|万|元|块|厘米|公分|cm|公斤|kg|斤|年)?\s*"
                           r"(?:以下|以上|以内|之内|之下|之上|上下|左右|开外|出头|\+|-|~|～|—|到|至)")
-_RANGE_BEFORE = re.compile(r"(?:不超过|不低于|不少于|不高于|不到|至少|最多|起码|最少|超过|高于|低于|大于|小于"
+_RANGE_BEFORE = re.compile(r"(?:不超过|不低于|不少于|不高于|不到|至少|最多|顶多|起码|最少|超过|高于|低于|大于|小于"
                            r"|-|~|～|—|到|至)\s*$")
-_CLAUSE_BREAK = "。！？!?；;，、\n"
+_SENTENCE_BREAK = re.compile(r"[。！？!?；;\n]")
+_CURRENCY_FIELDS = ("income_wan", "assets_wan")
+_EXPLICIT_NUMBER_FIELDS = {
+    "age": re.compile(r"\s*(?:周?岁)"),
+    "birth_year": re.compile(r"\s*年(?:出生|生)"),
+    "height_cm": re.compile(r"\s*(?:厘米|公分|cm|米)"),
+    "weight_kg": re.compile(r"\s*(?:公斤|kg|斤)"),
+}
+_CURRENCY_SCALE = re.compile(r"[kw万亿]")
+_MONEY_SUFFIX = re.compile(r"\s*(?:元|块)")
 
 
-def _clause(s: str, start: int, end: int) -> str:
-    """s[start:end] 所在的小句（逗号、句号等之间；数字里的千位逗号不算）。"""
-    def is_break(i: int) -> bool:
-        if s[i] in _CLAUSE_BREAK:
-            return True
-        return s[i] == "," and not (0 < i < len(s) - 1 and s[i - 1].isdigit() and s[i + 1].isdigit())
-    left = start
-    while left > 0 and not is_break(left - 1):
-        left -= 1
-    right = end
-    while right < len(s) and not is_break(right):
-        right += 1
-    return s[left:right]
+def _number_context(token: str, suffix: str, sentence: str,
+                    values: frozenset[float]) -> tuple[tuple[str, ...], frozenset[float]]:
+    """When units identify a measurement, compare only against the same kind of fact."""
+    for field, pattern in _EXPLICIT_NUMBER_FIELDS.items():
+        if pattern.match(suffix) or (field == "height_cm" and "米" in token):
+            if field == "height_cm" and "米" in suffix[:3] and max(values, default=0) < 3:
+                values = frozenset(_key(v * 100) for v in values)
+            if field == "weight_kg" and suffix.lstrip().startswith("斤"):
+                values = frozenset(_key(v / 2) for v in values)
+            return (field,), values
+    money = tuple(field for field in _CURRENCY_FIELDS if any(word in sentence for word in _NUMBER_CONTEXT[field]))
+    if money or re.search(r"[kw]", token) or _MONEY_SUFFIX.match(suffix):
+        if _CURRENCY_SCALE.search(token) or _MONEY_SUFFIX.match(suffix):
+            values = frozenset({_key(max(values) / 10_000)}) if values else values
+        return money or _CURRENCY_FIELDS, values
+    return (), values
 
 
 def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
@@ -303,23 +333,25 @@ def _private_content(owner: Profile, dictionary: FieldDictionary, as_of: date,
                 strings += [(s, f"事实 {field}") for s in leak_strings(field, acc.value, dictionary)]
             except (KeyError, TypeError, ValueError):
                 pass
+    text_numbers: set[float] = set()
     for e in owner.extra_facts:
         if e.confirmed and e.visibility is Visibility.SAYABLE:
             continue
-        numbers |= _numbers([e.answer])
+        text_numbers |= _numbers([e.answer])
         if len(e.answer.strip()) >= 2:
             strings.append((e.answer.strip(), f"补充事实 {e.topic}"))
     ideal = owner.texts.ideal_partner
-    numbers |= _numbers([ideal])
+    text_numbers |= _numbers([ideal])
     # 按句子和逗号切开，5 个字以上的片段原样出现就算泄露（换了说法的转述查不出来）
     strings += [(s, IDEAL_SOURCE) for s in re.split(r"[。！？!?；;，,\n]", ideal) if len(s.strip()) >= 5]
-    return _Private(frozenset(numbers), tuple((s.strip(), w) for s, w in strings), tuple(numeric))
+    return _Private(frozenset(numbers | text_numbers), tuple((s.strip(), w) for s, w in strings),
+                    frozenset(text_numbers), tuple(numeric))
 
 
 def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: date,
                *, approved: frozenset[str] = frozenset(), where: str = "text") -> list[Violation]:
     """检查一段由 speaker 的 agent 说出（或描述 speaker）的文字。返回全部违规，没有违规时返回空列表。"""
-    t = unicodedata.normalize("NFKC", text)
+    t = _compact(text)
     found: dict[tuple[ViolationKind, str], Violation] = {}
 
     def add(kind: ViolationKind, detail: str) -> None:
@@ -333,23 +365,37 @@ def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: 
     prefs = _preference_numbers(speaker)
     private = _private_content(speaker, dictionary, as_of, approved)
     s = _normalize(text)
+    boundaries = iter(_SENTENCE_BREAK.finditer(s))
+    boundary = next(boundaries, None)
+    sentence_start = 0
     for start, end, token, values in _number_spans(s):
-        clause = _clause(s, start, end)
+        while boundary is not None and boundary.start() < start:
+            sentence_start = boundary.end()
+            boundary = next(boundaries, None)
+        sentence_end = boundary.start() if boundary is not None else len(s)
+        sentence = s[sentence_start:sentence_end]
+        fields, values = _number_context(token, s[end:end + 12], sentence, values)
+        public_values = material.numbers
+        if fields:
+            public_values = frozenset(v for field in fields
+                                      if (acc := fact_access(speaker, field, dictionary, as_of, approved)).state == "public"
+                                      for v in _value_numbers(acc.value))
         context_hit = False
         for field, value in private.numeric_facts:
-            if value in values and any(k in clause for k in _NUMBER_CONTEXT.get(field, ())):
+            if value in values and (field in fields or (
+                    not fields and any(k in sentence for k in _NUMBER_CONTEXT.get(field, ())))):
                 add("match_only_leak", f"数字「{token}」是不能对外说的事实 {field}")
                 context_hit = True
-        if values & prefs and (_RANGE_AFTER.match(s, end) or _RANGE_BEFORE.search(s[:start])):
+        if values & prefs and (_RANGE_AFTER.match(s, end) or _RANGE_BEFORE.search(s[max(sentence_start, start - 16):start])):
             add("preference_number", f"数字「{token}」是偏好或规则里的范围")
             context_hit = True
-        if context_hit or values & material.numbers:
+        if context_hit or values & public_values:
             continue
         hit = False
         if values & prefs:
             add("preference_number", f"数字「{token}」只出现在偏好或规则里")
             hit = True
-        if values & private.numbers:
+        if values & (private.text_numbers if fields else private.numbers):
             add("match_only_leak", f"数字「{token}」是不能对外说的内容")
             hit = True
         if not hit:
@@ -357,11 +403,11 @@ def check_text(text: str, speaker: Profile, dictionary: FieldDictionary, as_of: 
 
     tn = neutralize_questions(t)
     # "我想找什么样的人"里的片段如果也出现在可以说的内容里（例如自己的关系目标），说出来不算泄露
-    public_blob = unicodedata.normalize("NFKC", "\n".join(material.lines()))
+    public_blob = _compact("\n".join(material.lines()))
     for s, source in private.strings:
-        if source == IDEAL_SOURCE and unicodedata.normalize("NFKC", s) in public_blob:
+        if source == IDEAL_SOURCE and _compact(s) in public_blob:
             continue
-        if s and unicodedata.normalize("NFKC", s) in tn:
+        if s and _compact(s) in tn:
             add("match_only_leak", f"出现了{source}的「{s}」")
     return list(found.values())
 
