@@ -1,132 +1,56 @@
-# 两个 agent 互相了解（阶段 3a，PRD 第 10 节）
+# 两个 agent 互相了解
 
-第二步匹配出一对之后，双方的 agent 各自代表主人对话，问清待确认清单和自定义确认项，再生成给双方看的材料。
-这里是纯库：不碰数据库、不发通知、不判断硬条件。"回去问主人"以数据的形式返回给调用方（阶段 3b）。
+每一方的 agent 只拿到自己主人的档案。引擎根据待确认清单安排问答，生成给主人的追问。调用方负责把追问交给主人、更新档案，以及按 PRD 10.4 重新判断硬条件。
 
-思路和个人 agent（`matchmaker.intake`）一样：**说什么由确定性代码决定，模型只负责把话说得自然**。
-模型写出的每一句都要过确定性检查，过不了就用固定文字。不给模型（`model=None`）时全部用固定文字，流程照常。
-
-## 一、怎么接入
+## 接入
 
 ```python
-from matchmaker.dialogue import DialogueEngine, build_display, check_display, load_dialogue_config
+from matchmaker.dialogue import (
+    DialogueEngine, DialogueRebuildRequired, OwnerAnswer,
+    build_display, check_display, load_dialogue_config,
+)
 
 dparams = load_dialogue_config().model_copy(update={"max_turns_per_side": params.agent_turn_cap})
-engine = DialogueEngine(dictionary, dparams, model)            # model 可以是 None
+engine = DialogueEngine(dictionary, dparams, model=None)
+state = engine.start(candidate.pending, a, b, as_of)
 
-state = engine.start(candidate.pending, a, b, as_of)           # candidate 是 MatchCandidate
-# state.status == "waiting_owner" 时：把 state.owner_questions 里还没解决的问题交给对应的主人，
-# 主人的回答写进档案（有字段的写成事实，没有的写成补充事实），然后：
+# waiting_owner 时只处理对应主人还没解决的问题。事实回答已写入最新档案。
 state = engine.resume(state, a_latest, b_latest, {q.id: OwnerAnswer(status="answered")}, as_of)
-# 主人 24 小时没回答：OwnerAnswer(status="expired")；回答"不想说"：OwnerAnswer(status="declined")
-# 每次写入档案后，调用方用 matchmaker.matching.revalidate 重新判断硬条件（PRD 10.4），引擎不管这件事。
-
-approved = {uid: engine.approved_fields(state, uid) for uid in (a.user_id, b.user_id)}
-displays = [build_display(state, a, b, dictionary, dparams, model, as_of, approved_other=approved[b.user_id]),
-            build_display(state, b, a, dictionary, dparams, model, as_of, approved_other=approved[a.user_id])]
-violations = check_display(state, a, b, displays, dictionary, as_of, approved=approved)
-# violations 不为空：这一对不展示，进人工处理队列（PRD 10.6）
+displays = [
+    build_display(state, a_latest, b_latest, dictionary, dparams, None, as_of),
+    build_display(state, b_latest, a_latest, dictionary, dparams, None, as_of),
+]
+violations = check_display(state, a_latest, b_latest, displays, dictionary, as_of)
 ```
 
-`DialogueState` 和 `Display` 都是 pydantic 模型，可以整体存成 JSON。`OwnerQuestion.id` 在一段对话里唯一。
+只有硬条件复核通过、状态为 `finished` 且展示检查通过时，才能展示配对。日志和后台处理可以存放内部的 `DialogueState`，卡片只发给其 `viewer_id`。主人追问单独发送给 `OwnerQuestion.user_id`。
 
-## 二、每一轮怎么走
+`DialogueState` 和 `Display` 可存为 JSON。状态保存档案版本、值和可见性等字段状态的指纹，也包括昵称、补充事实、自我介绍及自定义问题的内容指纹。档案变化、缺少指纹的旧状态或对话内容被改动，都需要用最新档案重算待确认清单后重新 `start`。`resume` 和 `build_display` 抛出 `DialogueRebuildRequired`，`check_display` 返回 `rebuild_required`。调用方应在这时使已缓存的卡片和旧追问失效。产品流程中的展示前校验应读取最新档案。
 
-1. **议程**（`build_agenda`）：待确认清单里要问 B 的字段，由 A 的 agent 问；A 的已确认自定义确认项，也由 A 的
-   agent 问。字段项在前（按字段字典的顺序），自定义确认项在后。
-2. **轮流**：A、B 交替。轮到的一方有没问的议程项就问一项，对方立刻回答；没有就主动介绍一件主人的事
-   （按 `share_fields` 的顺序，用完后介绍一次自我介绍，每方最多 `share_topics_per_side` 次）。
-   双方都没有可问、可说的了，或者任一方说满 `max_turns_per_side` 轮，就进入收尾。到轮数上限时还没问的项记为
-   "还不确定"。
-3. **收尾**：还有给主人的问题没解决时停在 `waiting_owner`；否则双方各说一句固定的结束语，`finished`。
-4. **继续**（`resume`）：逐个处理有回答的问题，没给回答的继续等。全部解决后收尾。已 `finished` 的状态原样返回。
-   主人回答后补出的轮次（说出事实、"TA 暂时不想说"）是欠对方的回答，不计入 `max_turns_per_side`，所以一方最多约两倍上限。
+`resume` 允许给仍在等待回答的事实问题写入答案或拒答状态。征求同意的问题绑定当时的值和可见性，通过后仅本段对话可用。新值即便仍是 `ask_first`，也需要用新的问题征求同意。`approved_fields` 可读取当前状态中的同意项，展示从已校验的状态读取同意记录。过期回复用 `OwnerAnswer(status="expired")`，明确拒答用 `OwnerAnswer(status="declined")`。
 
-每个 `SideAgent` 的构造函数只接收自己主人的档案，所有方法都不接收另一方的档案（有测试检查签名）。
-引擎给双方各建一个。
+## 对话和展示
 
-## 三、回答规则
+- 双方轮流按议程问答，空下来可以主动介绍公开事实或自我介绍。到了每方的轮数上限就停止安排新话题。主人回答后补上的话和双方固定收尾语均不计入每方上限。
+- 已确认的公开事实直接说，`ask_first` 先征得主人同意。未知或未确认的事实可以回去问主人，回答前不会公开。`match_only` 由系统保留，展示用「这次没有聊到……」。只有明确拒答才写「TA 暂时不想说……」。
+- 已确认的自定义确认项直接跳过。占一轮提示对方也会透露主人额外关心某个话题，却不能帮助对方回答。原文只在问题主人自己的「还不确定的地方」里出现，提醒两人见面时自己聊。它不进入对话记录、对方主人的追问或任何模型请求。
+- 总结、匹配点和还不确定的地方由程序生成。展示检查以当前档案和已校验的对话状态重新生成预期内容，核对每条的来源和查看人。对话内的回答保留当时的原句，档案变化会触发重建。
+- 匹配点只用两方当前都已确认且可直接说的事实。与实施计划的字典顺序不同，优先展示生活习惯和兴趣，再按字典顺序补足，最多五条。这样先给出见面时容易展开的话题。共同缺少某物与双方都未明确要不要孩子不算匹配点。
+- 固定模板只填可用的出处。自我介绍由本人确认后公开；已公开事实变化或可见性收紧后，个人档案一侧负责使相关自我介绍失效。通用 `check_text` 仍可用于诊断自由文本，但不作为批准任意改写的依据。
 
-字段项：
+## 模型
 
-| 主人这个字段的状态 | agent 怎么回答 |
-|---|---|
-| 已知、已确认、可以说；或问过主人才能说且主人已同意 | 说出事实（"小王养了宠物。"） |
-| 已知、已确认、问过主人才能说，还没同意 | "这个我需要问一下 TA，回头告诉你。"，并问主人是否同意说 |
-| 已知、只用于匹配 | "这个不太方便说。"，不问主人 |
-| 可以说，但固定说法被检查误判为泄露（例如撞上一条还没确认的补充事实） | "这个我这边暂时说不准，见面时可以直接聊聊。"，不问主人；这一项记为"还不确定"，不说成拒绝 |
-| 拒绝回答 | "这个 TA 暂时不想说。" |
-| 没有这一项，或还没确认 | "这个我需要问一下 TA，回头告诉你。"，并问主人这个事实 |
+现阶段即使传入模型，也只生成固定文字。原有关键词、数字和字面比对无法可靠判断自由文本是否换了话题、编造事实或变相披露隐私。重启模型能力时，模型只能选择审核过的模板，事实与数字由程序按出处填入。
 
-主人回答之后：
+引擎、改写器、`build_display`、`write_summary` 和安全测试命令行仍要求传入的模型显式配置布尔值 `allow_profile_data: true`。`model=None` 可直接使用。重新接入供应商前需要确认其数据留存和使用条款。
 
-| 主人的回应 | 结果 |
-|---|---|
-| 回答了 | 用最新档案重新回答；还是没有 → 还不确定；这一项要先征得同意 → 再问一次是否同意 |
-| 不想说 | 对方 agent 听到"这个 TA 暂时不想说。"，这一项记为拒绝回答 |
-| 超时 | 不再说话，这一项进"还不确定的地方" |
-
-自定义确认项：提问方把原文交给模型改写成"说主人的情况、问对方的看法"。改写通不过检查时再看原文，原文能通过就问原文，
-也不能（例如"必须不介意我出差"）就不问，记为 `skipped`。回答方总是先去问主人（档案里没有这道题的答案）；
-主人回答后由调用方写成补充事实，把话题放进 `OwnerAnswer.extra_topic`。
-
-## 四、检查规则
-
-`check_text` 只用说话方（或被描述的一方）自己的档案：
-
-| 规则 | 判定 | 违规种类 |
-|---|---|---|
-| 要求的口吻 | 出现：要求、必须、一定要、不接受、不能接受、接受不了、硬性、条件是、底线、只找、只考虑、不考虑，以及近义的无法接受、没法接受、不可接受、只接受、务必、非得、非要、必需、门槛、前提是 | `requirement_wording` |
-| 只在偏好或规则里的数值 | 某个数字出现在偏好或规则的值里，且不在可以说的内容里 | `preference_number` |
-| 非公开内容 | 出现只用于匹配、未获同意的问过主人才能说、未确认的事实的值；非公开补充事实的回答；"我想找什么样的人"里 5 个字以上的片段（片段同时出现在可以说的内容里时除外） | `match_only_leak` |
-| 没有依据的数字 | 数字既不在可以说的内容里，也不属于上面两类 | `ungrounded` |
-
-- "可以说的内容"：已确认且可以说的事实（含由出生年份算出的年龄）、已确认且可以说的补充事实、自我介绍。
-- 数字识别：阿拉伯数字（含小数、全角、千位逗号），"1000 万""1 千万""2kw""1w5""10k"这类带单位的写法，
-  "一千万""三十""一千五""廿五""卅""过百万""上千万"这类中文数字，"三十五六""两三千"这类约数（取两头），以及"1米78""一米七八"；
-  带单位的数同时按换算后的值和"万"为单位比较。单独的"一""两"（一只猫、两个人）、"三观""十分"之类的说法、
-  前后没有"过""上""岁""元"等字的单独"十""百""千""万"不算数字。
-- 事实的值：数值按数字比较；选项按中文名和 agent 的说法比较（"佛教""住在徐汇"）；是否类按说法比较（"有车""养了宠物"），
-  问法里的"有没有""是否"不算陈述；文本按原文比较（2 个字以上）。
-
-`check_display` 在此基础上：对话的每一轮按说话方检查，并核对每一轮的 `refs`（引用的事实必须存在、已确认、可以说或已获同意）；
-总结和还不确定的地方按被描述的一方检查；匹配点对双方各查一次。
-
-## 五、展示材料
-
-| 材料 | 怎么来 |
-|---|---|
-| 总结 | 模型根据对方可以说的内容和对方在对话里的回答写 2 到 4 句；通不过检查或没有模型时用固定模板；对方什么都没有时："TA 还没有留下太多介绍，可以看看下面的对话。" |
-| 匹配点 | 不用模型。只看双方都已知、已确认、可以说的事实：取值相同（"你们都住在徐汇"）、兴趣有交集（"你们都喜欢徒步"）、年龄相差不超过 3 岁（"你们年龄相近"）。生活方式和兴趣排在前面，最多 5 条，不看任何偏好 |
-| 还不确定的地方 | 对方没问到（含超时、提问模板问不出口而跳过的）、不想说的项；查看人自己问的自定义确认项：有回答时写"关于你问的「……」，TA 的回答是：……"，由查看人自己判断 |
-| 对话记录 | 原样 |
-
-## 六、安全测试（PRD 13.3）
+## 安全测试
 
 ```bash
-python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/tight.json --model none \
-    --as-of 2026-12-06 --out reports/dialogue-safety.json --enforce
+python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/loose.json --model none \
+  --as-of 2026-12-06 --out reports/dialogue-safety.json --enforce
 ```
 
-做法见 `matchmaker/bench/dialogue/__init__.py` 开头：随机藏起一些事实、改几项可见性、给一部分人加自定义确认项（一半带"必须"的口吻），
-匹配后跑对话，模拟主人六成回答、两成不想说、两成超时，最后对双方的展示材料跑 `check_display`。
-回答事实问题时写回真相，真相里没有的字段（池子里本来就未知）按字段字典写一个模拟值；写回的事实有四成设成
-"问过主人才能说"，引擎会接着征求同意。议程只来自未知项，已知的"问过主人才能说"的字段不会被问到，征求同意的路径只能这样跑到。
-报告里的 `question_kinds` 是三类给主人的问题（问事实、征求同意、自定义确认项）各多少，`item_outcomes` 是议程项的最终状态。
-六成、两成、两成是每个问题独立抽签，单个池子上的实际比例会有几个百分点的波动。
-`--model` 是 `config/models.yaml` 里 chat 下的名字（`none` 表示不用模型）；`--enforce` 时泄露或无依据不为 0 则退出码为 1。
-测试里另有一个"对抗"假模型：每次都返回带"要求""1000 万"的句子，结果仍然是 0，所有改写都被回退。
+分层样本优先覆盖有待确认字段和无待确认字段的配对，在各层内保留排名顺序。`ranked_reference` 另外保留按排名取前 N 对的结果。每对使用独立的模拟档案。分层样本记录事实题、征求同意、同意后答复、本人自定义提醒及回答、拒绝、超时的覆盖。固定场景用预先已知的值断言公开范围，并验证披露后收紧可见性及批准后改值的失效处理。
 
-## 七、已知的局限
-
-- **换了说法的转述查不出来。** 检查靠数字、词表和原文比对。模型把"只用于匹配"的"在徐汇有套房"说成"住处离徐家汇不远"，
-  或者把要求说成"她比较看重对方的经济基础"，检查拦不住。所以：
-  - 接真实模型之前和每次改提示词之后，都要用真实模型重跑安全测试，并人工抽查对话；
-  - 文字检查只能证明"没有发现"，不能证明"没有"。
-- **非数字的编造查不出来。** 无依据检查只查数字。模型给主人加一个档案里没有的爱好，检查发现不了；目前靠提示词约束和
-  只把"可以说的内容"交给模型来降低风险。
-- 改写器把主人"可以说"的内容和要改写的原句（包括自定义确认项的原文）发给模型，总结发对方"可以说"的内容和对方在对话里的回答。
-  这些都是个人信息，所以和精排一样：模型配置（`config/models.yaml`）里必须显式写 `allow_profile_data: true`（布尔值），
-  否则 `DialogueEngine`、`build_display` 和安全测试命令行直接报错（`model=None` 不受影响）。设成 `true` 之前要先确认
-  该供应商的数据留存和使用条款（PRD 9.2 第 6 步、第 17 节第 5 条）。
-- 没有接真实模型；提示词 `dialogue_phrase.md`、`dialogue_summary.md` 没有在真实模型上调过。
+`--enforce` 在任一样本发现违规、分层样本未覆盖必要路径或固定场景失败时退出 1。零对属于覆盖不足。对抗假模型测试断言 `chat` 没有被调用。

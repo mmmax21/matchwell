@@ -8,7 +8,7 @@ share_fields: [occupation, interests, sleep_schedule, exercise, has_pet, hometow
 
 # 各字段的提问模板。ask：问句；lead_in：提问方自己的哪个字段可以用来引出问题（已知、已确认、可以说时才用）；
 # topic：写"还不确定的地方"时这个字段怎么称呼。
-# 这些文字不能含数字、不能有"要求""必须"之类的口吻，也不能和任何字段的取值撞上（有测试逐条检查）。
+# 这些固定模板不写具体取值或择偶口吻。有事实引子时，程序只填提问者可以公开的事实。
 questions:
   nickname: {ask: "该怎么称呼 TA 呢？", topic: "称呼"}
   gender: {ask: "方便确认一下 TA 的性别吗？", topic: "性别"}
