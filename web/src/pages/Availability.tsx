@@ -74,7 +74,10 @@ export function AvailabilityPage() {
             <tbody>
               {days.map((d) => (
                 <tr key={d.date} className={d.weekend ? "avail-weekend" : undefined} data-date={d.date}>
-                  <th scope="row">{d.label}</th>
+                  <th scope="row">
+                    <span className="avail-date">{d.label.split(" ")[0]}</span>
+                    <span className="avail-wk">{d.label.split(" ")[1]}</span>
+                  </th>
                   {PERIODS.map((p) => {
                     const k = slotKey(d.date, p);
                     const on = slots.has(k);

@@ -299,7 +299,9 @@
 /* 空闲时间表 */
 .avail-table { width: 100%; border-collapse: separate; border-spacing: 0 4px; table-layout: fixed; }
 .avail-table th { font-weight: normal; font-size: var(--fs-sm); color: var(--c-text-2); }
-.avail-table th[scope="row"] { text-align: left; width: 38%; white-space: nowrap; padding-left: var(--sp-2); }
+.avail-table th[scope="row"] { text-align: left; width: 26%; padding-left: var(--sp-2); line-height: 1.25; }
+.avail-date { display: block; white-space: nowrap; color: var(--c-text); }
+.avail-wk { display: block; font-size: var(--fs-xs); color: var(--c-text-3); }
 .avail-table td { text-align: center; padding: 0 2px; }
 .avail-weekend th[scope="row"], .avail-weekend td { background: var(--c-primary-soft); }
 .avail-weekend th[scope="row"] { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }

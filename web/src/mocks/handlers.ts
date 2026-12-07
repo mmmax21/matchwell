@@ -410,6 +410,20 @@ export const mockFlow = {
       m.card = { ...m.card, status: "ended", ...endedOverrides(ENDED_TEXT) };
     }
   },
+  /** 对方也填好了空闲时间，系统给出了方案。 */
+  availabilityMatched(id: string) {
+    const m = db.matches.get(id);
+    if (m && m.card.status === "waiting_availability") {
+      m.card = { ...m.card, status: "confirm_plan", plan: proposedPlan(), deadline: isoShanghai(nowMs() + 24 * HOUR) };
+    }
+  },
+  /** 对方也确认了方案。 */
+  planAgreed(id: string) {
+    const m = db.matches.get(id);
+    if (m && m.card.status === "waiting_plan") {
+      m.card = { ...m.card, status: "arranged", wechat: "azhe_2026", deadline: null };
+    }
+  },
   planProposed(id: string) {
     const m = db.matches.get(id);
     if (m) m.card = { ...m.card, status: "confirm_plan", plan: proposedPlan(), deadline: isoShanghai(nowMs() + 24 * HOUR) };

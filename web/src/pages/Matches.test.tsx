@@ -37,4 +37,10 @@ describe("配对列表", () => {
     expect(await screen.findByText("正在等更多人加入，匹配开始时会通知你")).toBeInTheDocument();
     expect(db.matches.size).toBe(0);
   });
+
+  it("还在聊的新用户没有配对时，说的是现在的状态而不是待办", async () => {
+    renderApp("/matches", "new_user");
+    expect(await screen.findByText("我们接着聊，聊完就可以开始匹配")).toBeInTheDocument();
+    expect(screen.queryByText("我有个问题想问你")).toBeNull();
+  });
 });

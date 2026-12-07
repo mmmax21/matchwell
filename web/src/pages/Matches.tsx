@@ -54,7 +54,8 @@ export function MatchesPage() {
         )}
         {matches.data?.length === 0 && (
           <section className="card empty">
-            <p className="home-card-text">{me.data ? homeCard(me.data).text : "还没有配对"}</p>
+            {/* 用首页"没有待办时"的那句话：这里没有按钮，说待办（比如"我有个问题想问你"）会让人找不到去处 */}
+            <p className="home-card-text">{me.data ? homeCard({ ...me.data, todo: [] }).text : "还没有配对"}</p>
           </section>
         )}
         {matches.data && matches.data.length > 0 && (

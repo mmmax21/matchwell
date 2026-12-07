@@ -13,15 +13,17 @@ import type {
   FeedbackRequest,
 } from "../api/types";
 
-export type Scenario =
-  | "new_user"
-  | "in_pool_waiting"
-  | "deciding"
-  | "both_yes"
-  | "confirm_plan"
-  | "arranged"
-  | "feedback"
-  | "ended";
+export const SCENARIOS = [
+  "new_user",
+  "in_pool_waiting",
+  "deciding",
+  "both_yes",
+  "confirm_plan",
+  "arranged",
+  "feedback",
+  "ended",
+] as const;
+export type Scenario = (typeof SCENARIOS)[number];
 
 export const MOCK_TOKEN = "mock-token";
 export const MOCK_PHONE = "13800000000";

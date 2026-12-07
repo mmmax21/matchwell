@@ -165,6 +165,7 @@ export function useMatches() {
   return useQuery({
     queryKey: keys.matches,
     queryFn: () => request<MatchesResponse>("GET", "/api/matches").then((r) => r.matches),
+    staleTime: 0,               // 状态决定显示哪些按钮，每次打开都取最新的
     refetchInterval: 60_000,
   });
 }
@@ -173,6 +174,7 @@ export function useMatchCard(id: string) {
   return useQuery({
     queryKey: keys.match(id),
     queryFn: () => request<MatchCard>("GET", `/api/matches/${encodeURIComponent(id)}`),
+    staleTime: 0,
     refetchInterval: 60_000,
   });
 }

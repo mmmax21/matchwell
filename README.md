@@ -130,3 +130,15 @@ python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/tight.json 
 ```
 
 `--enforce` 要求泄露和无依据的事实均为 0、分层样本覆盖必要路径、固定隐私场景全部通过。任一条件不满足时退出 1。
+
+## 手机网页（`web/`）
+
+阶段 3c 的手机网页在 `web/`，是独立的 Node.js 项目（需要 Node.js 22 或更高版本），详细说明见 `web/README.md`。
+
+```bash
+cd web
+npm install
+npm run dev            # 用浏览器里的假后端，不需要起 Python 服务；登录验证码 000000
+npm run dev:real       # 把 /api 代理到本地 8000 端口的后端（起法见 src/matchmaker/service/README.md）
+npm run typecheck && npm test && npm run build && npm run e2e
+```
