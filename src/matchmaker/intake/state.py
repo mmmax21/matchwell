@@ -14,7 +14,9 @@ Stage = Literal["basics", "needs", "confirm", "texts", "notice", "done", "blocke
 GoalKind = Literal["greet", "ask_fact", "explain_decline", "ask_needs", "confirm_items", "probe_hard",
                    "clarify_rule", "tradeoff", "readback", "pool_small", "draft_texts", "confirm_texts",
                    "visibility_notice", "upload_photo", "done", "ongoing_ack", "underage", "ask_change",
-                   "readback_which", "clarify_vague", "confirm_visibility", "ask_birthday", "clarify_birth_year"]
+                   "readback_which", "clarify_vague", "confirm_visibility", "ask_birthday", "clarify_birth_year",
+                   "owner_question"]
+OwnerKind = Literal["fact", "permission"]
 
 
 _SURROGATES = re.compile(r"[\ud800-\udfff]")
@@ -48,6 +50,9 @@ class Goal(_Model):
     ids: list[str] = []                 # confirm_items、probe_hard、clarify_rule、tradeoff
     content: str = ""                   # 这一步必须原样传达给用户的确定性文字（可为空）
     review_index: int | None = None
+    # owner_question（阶段 3b）：配对里对方想了解的问题，由服务层通过 IntakeEngine.ask_owner 提出
+    question_id: str | None = None
+    owner_kind: OwnerKind | None = None
 
 
 class Turn(_Model):
@@ -83,6 +88,7 @@ class IntakeState(_Model):
     notice_acked: bool = False
     photo_count: int = 0
     ready_for_pool: bool = False
+    owner_question: Goal | None = None  # 还没得到结果的"问主人"（阶段 3b），得到结果后清空
     facts_need_readback: bool = False
     birth_month: int | None = None
     birth_day: int | None = None

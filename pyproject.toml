@@ -11,10 +11,15 @@ dependencies = [
     "pydantic>=2",
     "pyyaml",
     "openai",
+    "fastapi",
+    "uvicorn",
+    "sqlalchemy>=2",
+    "psycopg[binary]",
+    "python-multipart",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "httpx"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
