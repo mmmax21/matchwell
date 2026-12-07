@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from matchmaker.dialogue import Display
 from matchmaker.params import Params
 from matchmaker.service import repo
+from matchmaker.service.clock import SHANGHAI
 from matchmaker.service.lifecycle import MatchRecord, deadline, result_text, user_status
 from matchmaker.service.photos import PhotoStore
 from matchmaker.service.tables import Match, User
@@ -21,7 +22,8 @@ TODO_BY_STATUS = {"deciding": "decide", "availability": "availability", "confirm
 
 
 def iso(dt: datetime | None) -> str | None:
-    return None if dt is None else dt.isoformat()
+    """接口里的时间一律用上海时区的 ISO 8601（2026-12-06T20:00:00+08:00）。"""
+    return None if dt is None else dt.astimezone(SHANGHAI).isoformat()
 
 
 def nickname(user: User | None) -> str:

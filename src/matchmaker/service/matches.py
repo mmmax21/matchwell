@@ -272,15 +272,7 @@ class MatchService:
         user = self._user(session, user_id)
         user.status = "deleted"
         session.flush()
-        others: set[str] = set()
-        for m in repo.matches_of(session, user_id, active_only=True):
-            for _ in range(MAX_RETRIES):
-                try:
-                    transition(session, self.deps, repo.get_match(session, m.id), Cancelled(user=user_id), now)
-                    break
-                except repo.StaleMatch:
-                    continue
-            others.add(m.b_id if m.a_id == user_id else m.a_id)
+        others = self._cancel_active(session, user_id, "deleted", now)
         for m in repo.matches_of(session, user_id):
             self._scrub_match(session, m, user_id)
         repo.delete_messages_of(session, user_id)
@@ -296,6 +288,24 @@ class MatchService:
         session.flush()
         for uid in sorted(others):
             self.refresh_queue(session, uid, now)
+
+    def on_blocked(self, session: Session, user_id: str, now: datetime) -> None:
+        """账号被停用（如未满 18 周岁）：进行中的配对全部取消，对方按阶段看到对应的话（PRD 12.3）。"""
+        for uid in sorted(self._cancel_active(session, user_id, "blocked", now)):
+            self.refresh_queue(session, uid, now)
+
+    def _cancel_active(self, session: Session, user_id: str, why: str, now: datetime) -> set[str]:
+        others: set[str] = set()
+        for m in repo.matches_of(session, user_id, active_only=True):
+            for _ in range(MAX_RETRIES):
+                try:
+                    transition(session, self.deps, repo.get_match(session, m.id), Cancelled(user=user_id, why=why),
+                               now)
+                    break
+                except repo.StaleMatch:
+                    continue
+            others.add(m.b_id if m.a_id == user_id else m.a_id)
+        return others
 
     def _scrub_match(self, session: Session, m: Match, user_id: str) -> None:
         """配对记录留着（冷却期、指标），里面这个人的个人内容去掉：对话、展示材料、微信号、拒绝说明。"""
