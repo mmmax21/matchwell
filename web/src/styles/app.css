@@ -99,3 +99,50 @@
 }
 .home-card-action { border-left: 4px solid var(--c-primary); }
 .home-card-text { margin: 0; font-size: var(--fs-lg); line-height: 1.5; }
+
+/* 聊天：列表可滚动，输入框贴在底部；键盘弹出时 100dvh 跟着变小 */
+.chat {
+  height: calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; min-height: 0;
+}
+.chat-list {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain;
+  padding: var(--sp-4) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3);
+}
+.chat-hint { color: var(--c-text-3); text-align: center; display: flex; flex-direction: column; gap: var(--sp-3); }
+.chat-composer {
+  border-top: 1px solid var(--c-line); background: var(--c-surface);
+  padding: var(--sp-2) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2);
+}
+.chat-composer-row { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.chat-input {
+  flex: 1; min-width: 0; resize: none; line-height: 22px; padding: 10px var(--sp-3);
+  max-height: calc(22px * 5 + 20px); overflow-y: auto;
+}
+
+.bubble-row { display: flex; flex-direction: column; max-width: 100%; }
+.bubble-row-agent { align-items: flex-start; }
+.bubble-row-user { align-items: flex-end; }
+.bubble {
+  max-width: 82%; min-width: 0; padding: var(--sp-2) var(--sp-3); border-radius: 16px;
+  display: flex; flex-direction: column; gap: 2px;
+}
+.bubble-agent { background: var(--c-surface); border-top-left-radius: 4px; box-shadow: var(--shadow); }
+.bubble-user { background: var(--c-primary); color: var(--c-primary-ink); border-top-right-radius: 4px; }
+.bubble-sending { opacity: 0.6; }
+.bubble-failed { opacity: 0.6; }
+.bubble-text { margin: 0; line-height: 1.55; }
+.bubble-time { font-size: var(--fs-xs); opacity: 0.6; align-self: flex-end; }
+.bubble-retry {
+  min-height: var(--tap); padding: 0 var(--sp-2); background: none; border: none;
+  color: var(--c-danger); font-size: var(--fs-sm);
+}
+.bubble-typing { flex-direction: row; gap: 4px; padding: 14px var(--sp-3); }
+.bubble-typing span {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--c-text-3);
+  animation: typing 1s infinite ease-in-out;
+}
+.bubble-typing span:nth-child(2) { animation-delay: 0.15s; }
+.bubble-typing span:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 0%, 80%, 100% { opacity: 0.3; } 40% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bubble-typing span { animation: none; } }

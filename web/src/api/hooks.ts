@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { auth, request } from "./client";
-import type { CodeRequest, LoginRequest, LoginResponse, Me } from "./types";
+import type { CodeRequest, LoginRequest, LoginResponse, Me, Message, MessagesResponse } from "./types";
 
 export const keys = {
   me: ["me"] as const,
@@ -52,5 +52,47 @@ export function useMe() {
     queryFn: () => request<Me>("GET", "/api/me"),
     enabled: auth.get() !== null,
     refetchInterval: 60_000,
+  });
+}
+
+// ---------------------------------------------------------------- 聊天
+
+export const CHAT_POLL_MS = 15_000;
+
+/** 按 seq 合并、去重、排序。 */
+export function mergeMessages(old: Message[] | undefined, add: Message[]): Message[] {
+  const bySeq = new Map<number, Message>();
+  for (const m of old ?? []) bySeq.set(m.seq, m);
+  for (const m of add) bySeq.set(m.seq, m);
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * 聊天记录。第一次取全部；之后每 15 秒只取最后一条之后的新消息并合并进来。
+ * 页面不可见时 TanStack Query 会自动暂停轮询。
+ */
+export function useChatHistory() {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: keys.chat,
+    queryFn: async () => {
+      const old = client.getQueryData<Message[]>(keys.chat);
+      const last = old?.at(-1)?.seq;
+      const path = last === undefined ? "/api/chat" : `/api/chat?after=${last}`;
+      const r = await request<MessagesResponse>("GET", path);
+      return mergeMessages(old, r.messages);
+    },
+    refetchInterval: CHAT_POLL_MS,
+  });
+}
+
+export function useSendMessage() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => request<MessagesResponse>("POST", "/api/chat", { text }),
+    onSuccess: (r) => {
+      client.setQueryData<Message[]>(keys.chat, (old) => mergeMessages(old, r.messages));
+      void client.invalidateQueries({ queryKey: keys.me });   // 待办可能变了
+    },
   });
 }
