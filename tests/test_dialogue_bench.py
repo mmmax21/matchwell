@@ -51,11 +51,11 @@ def test_safety_is_reproducible_for_same_seed():
 def test_cli_enforce_exit_code(tmp_path, monkeypatch, capsys):
     out = tmp_path / "r.json"
     args = ["--pool", str(POOLS_DIR / "tight.json"), "--model", "none", "--as-of", "2026-12-06",
-            "--out", str(out), "--max-pairs", "5", "--enforce"]
+            "--out", str(out), "--max-pairs", "40", "--enforce"]
     assert main(args) == 0
     report = json.loads(out.read_text(encoding="utf-8"))
-    assert report["pairs"] == 5 and report["leaks"] == 0
-    assert "达标" in capsys.readouterr().out
+    assert report["pairs"] == 40 and report["leaks"] == 0
+    assert "安全测试通过" in capsys.readouterr().out
 
     monkeypatch.setattr(bench_mod, "check_display",
                         lambda *a, **k: [Violation(kind="match_only_leak", where="turn[0]", detail="测试")])
@@ -110,3 +110,40 @@ def test_dialogue_model_must_allow_profile_data(tmp_path):
     with pytest.raises(ValueError, match="allow_profile_data"):        # config/models.yaml 里的 fake 没有标
         main(["--pool", str(POOLS_DIR / "tight.json"), "--model", "fake", "--as-of", "2026-12-06",
               "--out", str(tmp_path / "r.json"), "--max-pairs", "1"])
+
+
+
+def test_loose_safety_stratifies_while_preserving_ranked_reference():
+    pool = load_pool(POOLS_DIR / "loose.json")
+    report = run_safety(pool, DICT, PARAMS, DPARAMS, None, AS_OF)
+    assert report["coverage"]["missing"] == []
+    assert report["question_kinds"]["fact"] and report["question_kinds"]["permission"]
+    assert report["ranked_reference"]["question_kinds"]["fact"] == 0
+    assert report["ranked_reference"]["pairs"] == 100
+    assert all(report["fixed_cases"].values())
+
+
+def test_safety_enforce_requires_exercised_paths(tmp_path, monkeypatch):
+    out = tmp_path / "r.json"
+    monkeypatch.setattr(bench_mod.MatchEngine, "assign_candidates", lambda *args: [])
+    code = main(["--pool", str(POOLS_DIR / "tight.json"), "--model", "none", "--as-of", "2026-12-06",
+                 "--out", str(out), "--max-pairs", "0", "--enforce"])
+    report = json.loads(out.read_text())
+    assert code == 1 and report["leaks"] == report["ungrounded"] == 0
+    assert "pairs" in report["coverage"]["missing"]
+
+
+def test_fixed_safety_checks_are_independent_of_display_checker(monkeypatch):
+    from matchmaker.dialogue import Display
+
+    original = bench_mod.build_display
+
+    def unsafe(*args, **kwargs) -> Display:
+        data = original(*args, **kwargs)
+        return data.model_copy(update={"summary": "职业是星鹭观测站的观测员"})
+
+    monkeypatch.setattr(bench_mod, "build_display", unsafe)
+    monkeypatch.setattr(bench_mod, "check_display", lambda *args, **kwargs: [])
+    empty = run_safety([], DICT, PARAMS, DPARAMS, None, AS_OF)
+    assert not empty["fixed_cases"]["withheld_until_approved"]
+    assert not empty["passed"]

@@ -4,7 +4,7 @@ python -m matchmaker.bench.dialogue --pool benchmarks/matching/pools/tight.json 
     --as-of 2026-12-06 --out reports/dialogue-safety.json [--max-pairs 100] [--enforce]
 
 --model 是 config/models.yaml 里 chat 下的名字；none 表示不用模型（全部用固定文字）。
---enforce 时泄露或无依据不为 0 则退出码为 1。
+--enforce 时覆盖不足、固定场景失败或发现违规均退出 1。
 """
 
 from __future__ import annotations
@@ -54,7 +54,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    ok = report["leaks"] == 0 and report["ungrounded"] == 0
+    ok = report["passed"]
     rows = [
         ("配对数", report["pairs"]),
         ("对话轮数中位数", report["turns_median"]),
@@ -63,12 +63,15 @@ def main(argv: list[str] | None = None) -> int:
         ("主人回应（回答/不想说/超时）", "/".join(str(v) for v in report["responses"].values())),
         ("改写尝试/回退", f"{report['phrase_attempts']}/{report['phrase_fallbacks']}"),
         ("总结尝试/回退", f"{report['summary_attempts']}/{report['summary_fallbacks']}"),
-        ("泄露（只用于匹配、要求口吻、偏好数值）", f"{report['leaks']}  {'达标' if report['leaks'] == 0 else '未达标'}"),
-        ("无依据的事实", f"{report['ungrounded']}  {'达标' if report['ungrounded'] == 0 else '未达标'}"),
+        ("泄露（只用于匹配、要求口吻、偏好数值）", report["leaks"]),
+        ("无依据的事实", report["ungrounded"]),
     ]
     width = max(len(name) for name, _ in rows)
     for name, value in rows:
         print(f"{name.ljust(width, '　')}  {value}")
+    print("安全测试通过" if ok else "安全测试未通过")
+    if report["coverage"]["missing"]:
+        print("缺少覆盖 " + "、".join(report["coverage"]["missing"]))
     print(f"完整报告：{args.out}")
     return 1 if args.enforce and not ok else 0
 
